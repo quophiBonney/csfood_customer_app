@@ -1,0 +1,16 @@
+export const COLORS = {
+  primary: "#F0270A",
+  faded: "#f05a2816",
+  secondary: "#121223",
+  white: "#FFFFFF",
+  text: "#1C1C1E",
+  formInputBackground: "#F5F0FA",
+  surface: "#FFFFFF",
+  surfaceMuted: "#F4F4F6",
+  border: "#ECECEF",
+  background: "#FFFFFF",
+  textMuted: "#9A9AA0",
+  danger: "#DC2626",
+  pill: "#F3F3F5",
+  label: "#1A1A1A",
+};
