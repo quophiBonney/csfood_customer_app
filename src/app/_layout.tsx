@@ -10,11 +10,12 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { Provider, useSelector } from "react-redux";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { Provider } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { COLORS } from "../constants/colors";
 import "../global.css";
-import { RootState, persistor, store } from "../store";
+import { persistor, store } from "../store";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -30,7 +31,7 @@ function AppLoader() {
 
 function RootNavigator() {
   // 1. Get the user state from Redux.
-  const { user } = useSelector((state: RootState) => state.auth);
+  // const { user } = useSelector((state: RootState) => state.auth);
 
   // 2. Render the Stack declaratively. No useEffect needed.
   return (
@@ -76,7 +77,9 @@ export default function RootLayout() {
           persistor={persistor}
           onBeforeLift={() => setPersistReady(true)}
         >
-          <RootNavigator />
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <RootNavigator />
+          </GestureHandlerRootView>
         </PersistGate>
       </Provider>
     </View>

@@ -159,18 +159,29 @@ export default function MenuItemDetails() {
             Customize your meal
           </AppText>
 
-          {[
-            { label: "Extra cheese", price: 3.0 },
-            { label: "Bacon strips", price: 5.0 },
-            { label: "Jalapeños", price: 2.0 },
-          ].map((opt) => (
-            <TouchableOpacity key={opt.label} style={styles.optionRow}>
-              <AppText size="body">{opt.label}</AppText>
-              <AppText size="label" style={{ color: COLORS.primary }}>
-                + GHS {opt.price.toFixed(2)}
-              </AppText>
-            </TouchableOpacity>
-          ))}
+          {EXTRAS.map((opt) => {
+            const selected = selectedExtras.has(opt.id);
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                style={styles.optionRow}
+                activeOpacity={0.7}
+                onPress={() => toggleExtra(opt.id)}
+              >
+                <View style={styles.optionLeft}>
+                  <Ionicons
+                    name={selected ? "checkbox" : "square-outline"}
+                    size={20}
+                    color={selected ? COLORS.primary : "#9CA3AF"}
+                  />
+                  <AppText size="body">{opt.label}</AppText>
+                </View>
+                <AppText size="label" style={{ color: COLORS.primary }}>
+                  + GHS {opt.price.toFixed(2)}
+                </AppText>
+              </TouchableOpacity>
+            );
+          })}
         </DetailSheet>
       </ScrollView>
 
@@ -283,6 +294,12 @@ const styles = StyleSheet.create({
     marginTop: 16,
     lineHeight: 22,
   },
+  optionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
   divider: {
     height: 1,
     backgroundColor: "#F3F4F6",

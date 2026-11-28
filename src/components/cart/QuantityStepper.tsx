@@ -36,16 +36,7 @@ export default function QuantityStepper({
   const inc = () => canInc && onChange(Math.min(max, value + 1));
 
   return (
-    <View
-      style={[
-        styles.wrap,
-        {
-          height: dim.height,
-          minWidth: dim.minWidth,
-          borderRadius: dim.height / 4,
-        },
-      ]}
-    >
+    <View className="border border-gray-300 rounded-xl  p-2 flex flex-row justify-between">
       <TouchableOpacity
         onPress={dec}
         disabled={!canDec}
@@ -54,7 +45,6 @@ export default function QuantityStepper({
         accessibilityRole="button"
         accessibilityLabel="Decrease quantity"
         accessibilityState={{ disabled: !canDec }}
-        style={[styles.btn, { width: dim.btn, height: dim.btn }]}
       >
         <Ionicons
           name="remove"
@@ -75,7 +65,6 @@ export default function QuantityStepper({
         accessibilityRole="button"
         accessibilityLabel="Increase quantity"
         accessibilityState={{ disabled: !canInc }}
-        style={[styles.btn, { width: dim.btn, height: dim.btn }]}
       >
         <Ionicons
           name="add"

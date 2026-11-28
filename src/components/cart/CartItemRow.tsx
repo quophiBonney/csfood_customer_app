@@ -39,21 +39,35 @@ export default function CartItemRow({
   const lineTotal = (item.basePrice + optionsTotal) * item.quantity;
 
   return (
-    <View style={styles.row}>
+    <View className="mt-3 mb-3 flex flex-row justify-between items-center gap-3">
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={onPress}
+        className="h-auto w-auto rounded-lg"
         style={styles.imageWrap}
       >
         <Image source={item.image} resizeMode="cover" style={styles.image} />
       </TouchableOpacity>
 
-      <View style={styles.body}>
-        <View style={styles.topRow}>
-          <AppText size="bonney" numberOfLines={1} style={styles.name}>
-            {item.name}
-          </AppText>
-
+      <View className="flex flex-col items-center">
+        <AppText size="bonney" numberOfLines={2}>
+          {item.name}
+        </AppText>
+        <AppText size="label" style={{ color: COLORS.primary }}>
+          GHS {lineTotal.toFixed(2)}
+        </AppText>
+      </View>
+      <View className="flex flex-row items-center">
+        <View>
+          <QuantityStepper
+            value={item.quantity}
+            onChange={onQuantityChange}
+            size="sm"
+            min={1}
+            max={99}
+          />
+        </View>
+        <View>
           <TouchableOpacity
             onPress={onRemove}
             hitSlop={8}
@@ -64,31 +78,6 @@ export default function CartItemRow({
           >
             <Ionicons name="trash-outline" size={18} color={COLORS.textMuted} />
           </TouchableOpacity>
-        </View>
-
-        {item.options?.length ? (
-          <AppText size="label" style={styles.options} numberOfLines={2}>
-            {item.options.map((o) => o.label).join(" · ")}
-          </AppText>
-        ) : null}
-
-        {item.note ? (
-          <AppText size="label" style={styles.note} numberOfLines={1}>
-            “{item.note}”
-          </AppText>
-        ) : null}
-
-        <View style={styles.bottomRow}>
-          <AppText size="bonney" style={styles.price}>
-            GHS {lineTotal.toFixed(2)}
-          </AppText>
-          <QuantityStepper
-            value={item.quantity}
-            onChange={onQuantityChange}
-            size="sm"
-            min={1}
-            max={99}
-          />
         </View>
       </View>
     </View>
@@ -102,9 +91,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   imageWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 12,
+    width: 50,
+    height: 50,
+    borderRadius: 10,
     overflow: "hidden",
     backgroundColor: COLORS.pill ?? "#F3F4F6",
   },
@@ -118,13 +107,5 @@ const styles = StyleSheet.create({
   },
   name: { flex: 1, color: COLORS.text },
   removeBtn: { padding: 2 },
-  options: { color: COLORS.textMuted, marginTop: 2 },
-  note: { color: COLORS.textMuted, fontStyle: "italic", marginTop: 2 },
-  bottomRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 10,
-  },
   price: { color: COLORS.text },
 });

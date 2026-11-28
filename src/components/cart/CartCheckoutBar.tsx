@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    bottom: 0,
+    bottom: -30,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
   caption: { color: COLORS.textMuted },
   cta: {
     flex: 1,
-    height: 50,
+    height: 45,
     borderRadius: 14,
     backgroundColor: COLORS.primary,
     alignItems: "center",

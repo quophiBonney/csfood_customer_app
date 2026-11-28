@@ -2,11 +2,11 @@
 import {
   CartCheckoutBar,
   CartItemRow,
-  CartPromoCode,
   CartSummary,
   EmptyCart,
   type CartItem,
 } from "@/components/cart";
+import DeliveryMap from "@/components/cart/DeliveryAddress";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
 import { useRouter } from "expo-router";
@@ -84,7 +84,7 @@ export default function CartScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <AppText size="header2" style={styles.pageTitle}>
+        <AppText size="header" className="mt-5">
           Your cart
         </AppText>
 
@@ -107,12 +107,12 @@ export default function CartScreen() {
           ))}
         </View>
 
-        <CartPromoCode
+        {/* <CartPromoCode
           onApply={async (c) => setPromo(c)}
           appliedCode={promo}
           onRemove={() => setPromo(undefined)}
-        />
-
+        /> */}
+        <DeliveryMap />
         <CartSummary
           subtotal={subtotal}
           deliveryFee={deliveryFee}
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   pageTitle: { color: COLORS.text, marginBottom: 4 },
   card: {
     backgroundColor: "#fff",
-    borderRadius: 16,
+    borderRadius: 10,
     paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: "#F3F4F6",
