@@ -5,6 +5,6 @@ import { RootState } from "../store";
 export default function Index() {
   const { user } = useSelector((state: RootState) => state.auth);
 
-  if (!user) return <Redirect href="/(auth)/login" />;
+  if (!user) return <Redirect href="/(tabs)" />;
   return <Redirect href="/(tabs)" />;
 }

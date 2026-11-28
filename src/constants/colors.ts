@@ -8,7 +8,7 @@ export const COLORS = {
   surface: "#FFFFFF",
   surfaceMuted: "#F4F4F6",
   border: "#ECECEF",
-  background: "#FFFFFF",
+  yellow: "#F5A623",
   textMuted: "#9A9AA0",
   danger: "#DC2626",
   pill: "#F3F3F5",

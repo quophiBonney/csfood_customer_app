@@ -30,8 +30,8 @@ const CENTER_ROUTE = "cart";
 export default function CustomTabBar({
   state,
   descriptors,
-  emitter, // <-- provided by Expo Router
-  navigateToTab, // <-- provided by Expo Router
+  emitter,
+  navigateToTab,
 }: CustomTabBarProps) {
   const insets = useSafeAreaInsets();
 
@@ -97,7 +97,7 @@ export default function CustomTabBar({
               color={isFocused ? COLORS.primary : "#6B6B6B"}
             />
             <AppText
-              variant="bold"
+              size="label"
               style={[styles.label, isFocused && styles.labelActive]}
             >
               {config.label}
@@ -131,7 +131,6 @@ const styles = StyleSheet.create({
   },
   label: {
     marginTop: 3,
-    fontSize: 10,
     color: "#6B6B6B",
   },
   labelActive: {

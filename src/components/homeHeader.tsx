@@ -1,8 +1,13 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { Pressable, View } from "react-native";
 export default function HomeHeader() {
+  const router = useRouter();
+  const goToCart = () => {
+    router.push("/(tabs)/cart");
+  };
   return (
     <View className="bg-slate-100 flex-row justify-between items-center pt-10 px-4 py-6">
       <View className="bg-white p-3 rounded-full">
@@ -32,7 +37,7 @@ export default function HomeHeader() {
         </View>
       </View>
       <View className="bg-white p-3 rounded-full">
-        <Pressable>
+        <Pressable onPress={goToCart}>
           <Ionicons name="cart-outline" size={20} className="font-bold" />
         </Pressable>
       </View>

@@ -1,5 +1,6 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { useRouter } from "expo-router";
 import {
   FlatList,
   Image,
@@ -63,18 +64,17 @@ export default function Categories({
   onSeeAllPress,
   onCategoryPress,
 }: CategoriesProps) {
+  const router = useRouter();
+  const handleRedirect = () => {
+    router.push("/(screens)/categories");
+  };
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View className="mt-10" style={styles.header}>
-        <AppText size="title" style={styles.title}>
-          Categories
+      <View className="mt-4 px-4">
+        <AppText size="header" style={styles.title}>
+          What are you looking for?
         </AppText>
-        <TouchableOpacity activeOpacity={0.7} onPress={onSeeAllPress}>
-          <AppText size="label" style={styles.seeAll}>
-            See All
-          </AppText>
-        </TouchableOpacity>
       </View>
 
       {/* Scrollable pills */}
@@ -89,17 +89,21 @@ export default function Categories({
           <TouchableOpacity
             activeOpacity={0.8}
             style={styles.pill}
-            className="bg-slate-200 rounded-full"
-            onPress={() => onCategoryPress?.(item)}
+            onPress={handleRedirect}
           >
-            <Image
-              source={item.image}
-              resizeMode="cover"
-              style={styles.pillImage}
-            />
-            <AppText size="label" style={styles.pillLabel} numberOfLines={1}>
-              {item.name}
-            </AppText>
+            <View style={styles.column}>
+              {/* Grey circle background */}
+              <View style={styles.circle}>
+                <Image
+                  source={item.image}
+                  resizeMode="cover"
+                  style={styles.pillImage}
+                />
+              </View>
+              <AppText size="label" className="text-center" numberOfLines={1}>
+                {item.name}
+              </AppText>
+            </View>
           </TouchableOpacity>
         )}
       />
@@ -115,7 +119,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
+
     marginBottom: 14,
   },
   title: {
@@ -129,25 +133,29 @@ const styles = StyleSheet.create({
     paddingRight: 24,
   },
   separator: {
-    width: 12,
+    width: 20,
   },
   pill: {
-    flexDirection: "row",
+    // No fixed height: grows to fit the circle + label
     alignItems: "center",
-    height: 54,
-    paddingRight: 26,
-    borderRadius: 27,
+    justifyContent: "flex-start",
+  },
+  column: {
+    alignItems: "center",
+    gap: 4,
+  },
+  circle: {
+    width: 70,
+    height: 70,
+    borderRadius: 40,
+    backgroundColor: "#E6E8F0",
+    alignItems: "center",
+    justifyContent: "center",
   },
   pillImage: {
-    width: 50,
-    height: 50,
+    width: 45,
+    height: 45,
     borderRadius: 50,
-    marginRight: 12,
     backgroundColor: "#E4E4E8",
-  },
-  pillLabel: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: COLORS.label,
   },
 });

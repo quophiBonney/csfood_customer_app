@@ -37,7 +37,7 @@ function RootNavigator() {
     <>
       <Stack screenOptions={{ headerShown: false }}>
         {/* <Stack.Protected guard={!user}> */}
-        <Stack.Screen name="(auth)" />{" "}
+        <Stack.Screen name="(auth)" />
         {/* Contains login.tsx, verifyotp.tsx, etc. */}
         {/* </Stack.Protected> */}
         {/* <Stack.Protected guard={!!user}> */}

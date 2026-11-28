@@ -12,7 +12,6 @@ export default function TabLayout() {
       <Tabs.Screen name="cart" />
       <Tabs.Screen name="orders" />
       <Tabs.Screen name="account" />
-      <Tabs.Screen name="menu-item-details" options={{ href: null }} />
     </Tabs>
   );
 }

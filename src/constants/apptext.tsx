@@ -10,7 +10,11 @@ export type AppTextSize =
   | "subtitle"
   | "body"
   | "label"
+  | "label2"
   | "bonney"
+  | "body2"
+  | "caption2"
+  | "header2"
   | "caption";
 
 type Props = TextProps & {
@@ -32,12 +36,16 @@ const SIZE_SCALE: Record<
   { fontSize: number; lineHeight: number; variant: AppTextVariant }
 > = {
   display: { fontSize: 36, lineHeight: 44, variant: "extraBold" }, // hero / splash text
-  header: { fontSize: 28, lineHeight: 36, variant: "bold" }, // screen headers
-  title: { fontSize: 22, lineHeight: 30, variant: "semiBold" }, // section / card titles
+  header: { fontSize: 22, lineHeight: 36, variant: "bold" },
+  header2: { fontSize: 30, lineHeight: 36, variant: "bold" },
+  title: { fontSize: 20, lineHeight: 30, variant: "semiBold" }, // section / card titles
   subtitle: { fontSize: 16, lineHeight: 24, variant: "medium" }, // supporting text under titles
-  body: { fontSize: 14, lineHeight: 22, variant: "regular" }, // default paragraph text
-  label: { fontSize: 13, lineHeight: 18, variant: "semiBold" }, // buttons, form labels
-  caption: { fontSize: 12, lineHeight: 16, variant: "regular" }, // hints, footnotes
+  body: { fontSize: 14, lineHeight: 22, variant: "regular" },
+  body2: { fontSize: 14, lineHeight: 22, variant: "bold" },
+  label: { fontSize: 13.5, lineHeight: 18, variant: "semiBold" },
+  label2: { fontSize: 13.5, lineHeight: 18, variant: "bold" },
+  caption: { fontSize: 12, lineHeight: 16, variant: "regular" },
+  caption2: { fontSize: 12, lineHeight: 16, variant: "bold" },
   bonney: { fontSize: 16, lineHeight: 16, variant: "bold" },
 };
 

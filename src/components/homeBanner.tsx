@@ -33,8 +33,8 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
 
   const width = screenWidth - 32;
   const imageWidth = 160;
-  const imageHeight = 165;
-  const height = 195;
+  const imageHeight = 150;
+  const height = 155;
   const s = width / DESIGN_WIDTH; // global scale factor
 
   return (
@@ -105,7 +105,7 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
 
         {/* Left content */}
         <View className="gap-2 p-4">
-          <View className="gap-0 m-0 p-0">
+          {/* <View className="gap-0 m-0 p-0">
             <AppText
               size="title"
               style={[
@@ -129,7 +129,7 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
             >
               Good Day
             </AppText>
-          </View>
+          </View> */}
 
           {/* Swoosh underline */}
           <View
@@ -150,23 +150,35 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
 
           {/* Offer row */}
           <View
+            className="flex flex-col gap-1 mt-3"
             style={{
-              flexDirection: "row",
-              alignItems: "center",
               marginBottom: 22 * s,
-              marginLeft: -4 * s,
+              marginLeft: -20 * s,
             }}
           >
             <AppText
-              size="label"
-              className="w-40 text-wrap"
+              size="body2"
+              className=""
+              numberOfLines={3}
               style={{
                 color: PALETTE.white,
 
                 lineHeight: 14,
               }}
             >
-              Free delivery, low fee, & 10% cashback, pickup
+              Free delivery, low fee
+            </AppText>
+            <AppText
+              size="body2"
+              className=""
+              numberOfLines={3}
+              style={{
+                color: PALETTE.white,
+
+                lineHeight: 14,
+              }}
+            >
+              & 10% cashback, pickup
             </AppText>
           </View>
 
@@ -174,7 +186,7 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={onOrderPress}
-            className="bg-white rounded-3xl p-2 items-center w-32 !pb-3"
+            className="bg-white rounded-3xl p-2 items-center w-32 mt-4"
           >
             <AppText
               size="label"
