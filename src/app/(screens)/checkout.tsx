@@ -67,7 +67,11 @@ export default function CheckoutScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <AppText size="header2" style={{ color: COLORS.text, marginBottom: 4 }}>
+        <AppText
+          size="title"
+          className="mt-5"
+          style={{ color: COLORS.text, marginBottom: 4 }}
+        >
           Checkout
         </AppText>
 

@@ -16,7 +16,7 @@ export default function SectionCard({ title, action, children, style }: Props) {
       {(title || action) && (
         <View style={styles.header}>
           {title ? (
-            <AppText size="title" style={styles.title}>
+            <AppText size="bonney" style={styles.title}>
               {title}
             </AppText>
           ) : (

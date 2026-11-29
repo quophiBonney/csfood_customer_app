@@ -24,8 +24,8 @@ const ACTIVE_ORDERS: Order[] = [
       },
     },
     items: [
-      { name: "Cheeseburger", quantity: 2 },
-      { name: "Fries", quantity: 1 },
+      { name: "Cheeseburger", quantity: 2, price: 25 },
+      { name: "Fries", quantity: 1, price: 20 },
     ],
     total: 78.5,
     status: "on_the_way",
@@ -44,7 +44,7 @@ const PAST_ORDERS: Order[] = [
         uri: "https://images.pexels.com/photos/461198/pexels-photo-461198.jpeg?auto=compress&cs=tinysrgb&w=200",
       },
     },
-    items: [{ name: "Chicken Wrap", quantity: 1 }],
+    items: [{ name: "Chicken Wrap", quantity: 1, price: 20 }],
     total: 45.5,
     status: "delivered",
     placedAt: "2025-11-12T14:30:00.000Z",
@@ -59,8 +59,8 @@ const PAST_ORDERS: Order[] = [
       },
     },
     items: [
-      { name: "Caesar Salad", quantity: 1 },
-      { name: "Lemonade", quantity: 2 },
+      { name: "Caesar Salad", quantity: 1, price: 30 },
+      { name: "Lemonade", quantity: 2, price: 40 },
     ],
     total: 32.0,
     status: "delivered",
@@ -74,7 +74,7 @@ const PAST_ORDERS: Order[] = [
         uri: "https://images.pexels.com/photos/825661/pexels-photo-825661.jpeg?auto=compress&cs=tinysrgb&w=200",
       },
     },
-    items: [{ name: "Margherita", quantity: 1 }],
+    items: [{ name: "Margherita", quantity: 1, price: 30 }],
     total: 65.0,
     status: "cancelled",
     placedAt: "2025-11-01T19:45:00.000Z",
@@ -156,8 +156,8 @@ export default function OrdersScreen() {
                 order={order}
                 onTrack={() =>
                   router.push({
-                    pathname: "/(screens)/order-tracking",
-                    params: { id: order.id },
+                    pathname: "/order-tracking",
+                    params: { orderId: order.id },
                   })
                 }
                 onCallCourier={() => {}}

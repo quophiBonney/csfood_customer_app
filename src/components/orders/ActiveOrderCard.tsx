@@ -1,8 +1,7 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
-import { Ionicons } from "@expo/vector-icons";
-import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
-import OrderStatusStepper from "./OrderStatusStepper";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Order, STATUS_LABEL } from "./types";
 
 type Props = {
@@ -12,6 +11,11 @@ type Props = {
   onChatCourier?: () => void;
 };
 
+const COURIER_ACTIVE_STATUSES = new Set<Order["status"]>([
+  "picked_up",
+  "on_the_way",
+]);
+
 export default function ActiveOrderCard({
   order,
   onTrack,
@@ -19,85 +23,93 @@ export default function ActiveOrderCard({
   onChatCourier,
 }: Props) {
   const itemsSummary = order.items
-    .map((i) => `${i.quantity}× ${i.name}`)
+    .map((item) => `${item.quantity}× ${item.name}`)
     .join(" · ");
+
+  const showCourier =
+    Boolean(order.courier) && COURIER_ACTIVE_STATUSES.has(order.status);
+
+  const etaText =
+    order.etaMinutes != null
+      ? order.etaMinutes <= 0
+        ? "Arriving now"
+        : `${order.etaMinutes} min`
+      : null;
 
   return (
     <View style={styles.card}>
-      {/* Top: status + ETA */}
       <View style={styles.topRow}>
         <View style={styles.statusPill}>
-          <View style={styles.statusDot} />
-          <AppText size="label" style={{ color: COLORS.primary }}>
+          <View style={styles.statusDotOuter}>
+            <View style={styles.statusDotInner} />
+          </View>
+          <AppText size="label" style={styles.statusText}>
             {STATUS_LABEL[order.status]}
           </AppText>
         </View>
 
-        {order.etaMinutes ? (
-          <View style={styles.etaWrap}>
-            <AppText size="label" style={{ color: COLORS.textMuted }}>
-              ETA
+        {etaText ? (
+          <View style={styles.etaContainer}>
+            <AppText size="label" style={styles.etaCaption}>
+              EST. ARRIVAL
             </AppText>
-            <AppText size="header2" style={{ color: COLORS.text }}>
-              {order.etaMinutes} min
+            <AppText size="title" style={styles.etaValue}>
+              {etaText}
             </AppText>
           </View>
         ) : null}
       </View>
 
-      {/* Restaurant row */}
       <View style={styles.restaurantRow}>
-        <Image source={order.restaurant.image} style={styles.thumb} />
-        <View style={{ flex: 1 }}>
+        <View style={styles.restaurantMeta}>
           <AppText
             size="bonney"
             numberOfLines={1}
-            style={{ color: COLORS.text }}
+            style={styles.restaurantName}
           >
             {order.restaurant.name}
           </AppText>
-          <AppText
-            size="label"
-            numberOfLines={1}
-            style={{ color: COLORS.textMuted, marginTop: 2 }}
-          >
+          <AppText size="label" numberOfLines={1} style={styles.itemsSummary}>
             {itemsSummary}
           </AppText>
         </View>
-        <AppText size="bonney" style={{ color: COLORS.text }}>
-          GHS {order.total.toFixed(2)}
-        </AppText>
+
+        <View style={styles.priceBadge}>
+          <AppText size="bonney" style={styles.priceText}>
+            GHS {order.total.toFixed(2)}
+          </AppText>
+        </View>
       </View>
 
-      {/* Stepper */}
-      <OrderStatusStepper status={order.status} />
+      {showCourier && order.courier ? (
+        <View style={styles.courierRow}>
+          <View style={styles.courierAvatar}>
+            <MaterialCommunityIcons
+              name="bike-fast"
+              size={18}
+              color={COLORS.primary}
+            />
+          </View>
 
-      {/* Courier (only once picked up) */}
-      {order.courier &&
-        (order.status === "picked_up" || order.status === "on_the_way") && (
-          <View style={styles.courierRow}>
-            <View style={styles.courierAvatar}>
-              <Ionicons name="person" size={18} color={COLORS.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText size="label" style={{ color: COLORS.textMuted }}>
-                Your courier
-              </AppText>
-              <AppText size="bonney" style={{ color: COLORS.text }}>
-                {order.courier.name}
-              </AppText>
-            </View>
+          <View style={styles.courierInfo}>
+            <AppText size="label" numberOfLines={1} style={styles.courierName}>
+              {order.courier.name}
+            </AppText>
+          </View>
 
+          <View style={styles.courierActions}>
             {onChatCourier ? (
               <TouchableOpacity
                 onPress={onChatCourier}
-                style={styles.courierBtn}
-                activeOpacity={0.85}
+                style={styles.iconBtn}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Message ${order.courier.name}`}
               >
                 <Ionicons
                   name="chatbubble-ellipses-outline"
                   size={18}
-                  color={COLORS.primary}
+                  color={COLORS.text}
                 />
               </TouchableOpacity>
             ) : null}
@@ -105,28 +117,26 @@ export default function ActiveOrderCard({
             {onCallCourier ? (
               <TouchableOpacity
                 onPress={onCallCourier}
-                style={styles.courierBtn}
-                activeOpacity={0.85}
+                style={styles.iconBtnPrimary}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Call ${order.courier.name}`}
               >
-                <Ionicons
-                  name="call-outline"
-                  size={18}
-                  color={COLORS.primary}
-                />
+                <Ionicons name="call" size={17} color={COLORS.primary} />
               </TouchableOpacity>
             ) : null}
           </View>
-        )}
+        </View>
+      ) : null}
 
-      {/* CTA */}
       <TouchableOpacity
         onPress={onTrack}
-        activeOpacity={0.85}
         style={styles.cta}
+        activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityLabel="Track order"
+        accessibilityLabel="Track live order"
       >
-        <Ionicons name="navigate" size={18} color="#fff" />
+        <Ionicons name="navigate" size={17} color="#FFFFFF" />
         <AppText size="bonney" style={styles.ctaText}>
           Track order
         </AppText>
@@ -137,75 +147,127 @@ export default function ActiveOrderCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "#F3F4F6",
+    borderColor: "#EFECE6",
     padding: 16,
     gap: 14,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
+    shadowColor: "#111827",
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    shadowRadius: 18,
+    elevation: 3,
   },
+
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
   },
   statusPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "#FFF7ED",
+    backgroundColor: "#FFF6EC",
+    borderWidth: 1,
+    borderColor: "#FDE5CC",
   },
-  statusDot: {
+  statusDotOuter: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "rgba(234, 88, 12, 0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statusDotInner: {
     width: 6,
     height: 6,
     borderRadius: 3,
     backgroundColor: COLORS.primary,
   },
-  etaWrap: { alignItems: "flex-end" },
+  statusText: { color: COLORS.primary, fontWeight: "600" },
+
+  etaContainer: { alignItems: "flex-end" },
+  etaCaption: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    letterSpacing: 0.6,
+  },
+  etaValue: {
+    color: COLORS.text,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
 
   restaurantRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  thumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
-    backgroundColor: "#F3F4F6",
+  restaurantMeta: { flex: 1, minWidth: 0 },
+  restaurantName: { color: COLORS.text, fontWeight: "600" },
+  itemsSummary: { color: COLORS.textMuted, marginTop: 3 },
+  priceBadge: {
+    flexShrink: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: "#F9FAFB",
+  },
+  priceText: {
+    color: COLORS.text,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
 
   courierRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: "#F3F4F6",
-    marginTop: 2,
+    gap: 10,
+    padding: 6,
+    borderRadius: 16,
+    backgroundColor: "#FAFAFA",
+    borderWidth: 1,
+    borderColor: "#F0F0F2",
   },
   courierAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#FFF7ED",
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFF6EC",
     alignItems: "center",
     justifyContent: "center",
   },
-  courierBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  courierInfo: { flex: 1, minWidth: 0 },
+  courierName: { color: COLORS.text, fontWeight: "600" },
+  courierActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#F3F4F6",
+    borderColor: "#E5E7EB",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnPrimary: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#FFF6EC",
+    borderWidth: 1,
+    borderColor: "#FDE5CC",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -219,5 +281,5 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: COLORS.primary,
   },
-  ctaText: { color: "#fff", fontWeight: "700" },
+  ctaText: { color: "#FFFFFF", fontWeight: "700" },
 });

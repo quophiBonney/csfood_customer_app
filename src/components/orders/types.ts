@@ -11,12 +11,14 @@ export type OrderStatus =
 export type OrderLineItem = {
   name: string;
   quantity: number;
+  price: number;
 };
 
 export type OrderCourier = {
   name: string;
   rating?: number;
   avatar?: string;
+  phone?: string;
 };
 
 export type Order = {
@@ -31,7 +33,8 @@ export type Order = {
   placedAt: string; // ISO date
   etaMinutes?: number; // only for active
   courier?: OrderCourier;
-  rating?: number; // only for past orders (1-5)
+  orderNumber?: string;
+  rating?: number;
 };
 
 /** Steps shown in the stepper — "cancelled" is a terminal state, no stepper. */

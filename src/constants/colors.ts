@@ -1,6 +1,6 @@
 export const COLORS = {
   primary: "#F0270A",
-  faded: "#f05a2816",
+  faded: "#f05a2819",
   secondary: "#121223",
   white: "#FFFFFF",
   text: "#1C1C1E",
