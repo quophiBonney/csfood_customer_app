@@ -30,7 +30,7 @@ export default function OrdersTabs({ value, onChange, activeCount }: Props) {
             accessibilityState={{ selected: active }}
           >
             <AppText
-              size="bonney"
+              size="label2"
               style={[styles.label, active && styles.labelActive]}
             >
               {tab.label}

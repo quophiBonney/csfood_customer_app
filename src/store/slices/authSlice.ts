@@ -1,505 +1,578 @@
-// authSlice.ts
+import { api, registerRefreshFailureHandler, tokenStore } from "@/services/api";
 import { createAsyncThunk, createSlice, type Dispatch } from "@reduxjs/toolkit";
 
-import { api, registerRefreshFailureHandler, tokenStore } from "@/services/api";
-
-export type Address = {
-  _id: string;
-  label: string;
-  details: string;
-  latitude: number;
-  longitude: number;
-};
-
-export type User = {
-  _id: string;
-  fullName: string;
+export type AuthUser = {
+  id: string;
   email: string;
-  phoneNumber?: string;
-  avatar?: string;
-  isVerified: boolean;
-  addresses?: Address[];
-  token: string;
+  type: string;
+  status?: string;
+  emailVerifiedAt?: string | null;
+  lastLoginAt?: string | null;
+  isOrgWide?: boolean;
+  permissions?: string[];
+  branchIds?: string[];
+  sessionId?: string | null;
 };
 
-type AuthStatus = "idle" | "loading" | "succeeded" | "failed";
+export type User = AuthUser;
+
+export type SessionInfo = {
+  sessionId: string;
+  userAgent?: string;
+  ip?: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+};
+
+export type AuthError = {
+  code: string;
+  message: string;
+  requestId?: string;
+};
+
+export type AuthStatus = "idle" | "loading" | "succeeded" | "failed";
 
 type AuthState = {
-  user: User | null;
-  loading: boolean;
+  user: AuthUser | null;
   token: string | null;
-  error: string | null;
-  status: AuthStatus;
-  otpSent: boolean;
+  sessionId: string | null;
+  refreshTokenExpiresAt: string | null;
   isAuthenticated: boolean;
-  addresses: Address[];
+
+  status: AuthStatus;
+  error: string | null;
+  lastError: AuthError | null;
+  otpSent: boolean;
   pendingEmail: string | null;
+  customerId: string | null;
+  sessions: SessionInfo[];
+  sessionsLoading: boolean;
+  resetPasswordSucceeded: boolean;
 };
 
 const initialState: AuthState = {
   user: null,
-  loading: false,
-  error: null,
-  status: "idle",
-  otpSent: false,
-  isAuthenticated: false,
-  addresses: [],
-  pendingEmail: null,
   token: null,
+  sessionId: null,
+  refreshTokenExpiresAt: null,
+  isAuthenticated: false,
+  status: "idle",
+  error: null,
+  lastError: null,
+  otpSent: false,
+  pendingEmail: null,
+  customerId: null,
+  sessions: [],
+  sessionsLoading: false,
+  resetPasswordSucceeded: false,
 };
 
-type ExtractedAuth = {
+function unwrap<T>(body: unknown): T {
+  if (body && typeof body === "object" && "data" in (body as any)) {
+    return (body as any).data as T;
+  }
+  return body as T;
+}
+function rejection(err: any): AuthError {
+  const res = err?.response;
+  const body = res?.data;
+  const e = body?.error ?? body ?? {};
+  return {
+    code: e?.code ?? res?.status?.toString() ?? "NETWORK_ERROR",
+    message: e?.message ?? err?.message ?? "Request failed",
+    requestId: e?.requestId,
+  };
+}
+
+type LoginResponse = {
+  user: AuthUser;
   accessToken: string;
   refreshToken: string;
-  userData: Omit<User, "token"> | null;
+  refreshTokenExpiresAt: string;
+  sessionId: string;
 };
 
-const extractAuthPayload = (data: unknown): ExtractedAuth | null => {
-  if (!data || typeof data !== "object") return null;
-  const d = data as Record<string, any>;
-
-  if (typeof d.accessToken === "string" && d.accessToken) {
-    if (typeof d.refreshToken !== "string" || !d.refreshToken) return null;
-    return {
-      accessToken: d.accessToken,
-      refreshToken: d.refreshToken,
-      userData: (d.user as Omit<User, "token">) ?? null,
-    };
-  }
-
-  if (d.token && typeof d.token === "object") {
-    const t = d.token as Record<string, any>;
-    if (typeof t.accessToken === "string" && t.accessToken) {
-      if (typeof t.refreshToken !== "string" || !t.refreshToken) return null;
-      return {
-        accessToken: t.accessToken,
-        refreshToken: t.refreshToken,
-        userData: (d.user as Omit<User, "token">) ?? null,
-      };
-    }
-  }
-
-  return null;
+type RefreshResponse = {
+  user: AuthUser;
+  accessToken: string;
+  refreshToken: string;
+  refreshTokenExpiresAt: string;
 };
 
-const toUser = (extracted: ExtractedAuth): User => ({
-  ...((extracted.userData ?? {}) as Omit<User, "token">),
-  token: extracted.accessToken,
-});
+type RegisterResponse = {
+  user: AuthUser;
+  customerId: string;
+  otpSent: boolean;
+};
 
-export const signup = createAsyncThunk<
-  { message: string },
-  {
-    fullName: string;
-    email: string;
-    password: string;
-    phoneNumber: string;
-  },
-  { rejectValue: string }
->("auth/signup", async (payload, { rejectWithValue }) => {
+type MeResponse = {
+  id: string;
+  email: string;
+  type: string;
+  isOrgWide: boolean;
+  permissions: string[];
+  branchIds: string[];
+  sessionId: string | null;
+};
+
+type ResetPasswordResponse = { reset: true };
+type RevokeOthersResponse = { revokedCount: number };
+
+export const register = createAsyncThunk<
+  RegisterResponse,
+  { email: string; password: string },
+  { rejectValue: AuthError }
+>("auth/register", async (payload, { rejectWithValue }) => {
   try {
-    const { data } = await api.post("/auth/signup", payload);
-    return data;
-  } catch (error: any) {
-    return rejectWithValue(error?.response?.data?.message || "Signup failed");
+    const body = (await api.post("/auth/register", payload)).data;
+    return unwrap<RegisterResponse>(body);
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+export const signup = register;
+
+export const login = createAsyncThunk<
+  {
+    user: AuthUser;
+    token: string;
+    sessionId: string;
+    refreshTokenExpiresAt: string;
+  },
+  { email: string; password: string },
+  { rejectValue: AuthError }
+>("auth/login", async (payload, { rejectWithValue }) => {
+  try {
+    const body = (await api.post("/auth/login", payload)).data;
+    const p = unwrap<LoginResponse>(body);
+    if (!p?.accessToken || !p?.refreshToken) {
+      return rejectWithValue({
+        code: "TOKENS_MISSING",
+        message: "Login succeeded but tokens were not returned",
+      });
+    }
+    await tokenStore.set(p.accessToken, p.refreshToken);
+    return {
+      user: p.user,
+      token: p.accessToken,
+      sessionId: p.sessionId,
+      refreshTokenExpiresAt: p.refreshTokenExpiresAt,
+    };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
   }
 });
 
+export const loginUser = login;
 export const verifyOTP = createAsyncThunk<
-  User,
+  {
+    user: AuthUser;
+    token: string;
+    sessionId: string;
+    refreshTokenExpiresAt: string;
+  },
   { email: string; otp: string },
-  { rejectValue: string }
+  { rejectValue: AuthError }
 >("auth/verifyOTP", async (payload, { rejectWithValue }) => {
   try {
-    const { data } = await api.post("/auth/verify-otp", payload);
-    const extracted = extractAuthPayload(data);
-
-    if (!extracted) {
-      return rejectWithValue(
-        "Verification succeeded but tokens are missing. Please log in again.",
-      );
+    const body = (await api.post("/auth/verify-otp", payload)).data;
+    const p = unwrap<LoginResponse>(body);
+    if (!p?.accessToken || !p?.refreshToken) {
+      return rejectWithValue({
+        code: "TOKENS_MISSING",
+        message: "Verification succeeded but tokens are missing",
+      });
     }
-
-    await tokenStore.set(extracted.accessToken, extracted.refreshToken);
-    return toUser(extracted);
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.message || "OTP verification failed",
-    );
+    await tokenStore.set(p.accessToken, p.refreshToken);
+    return {
+      user: p.user,
+      token: p.accessToken,
+      sessionId: p.sessionId,
+      refreshTokenExpiresAt: p.refreshTokenExpiresAt,
+    };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
   }
 });
 
 export const resendOTP = createAsyncThunk<
   { message: string },
   { email: string },
-  { rejectValue: string }
+  { rejectValue: AuthError }
 >("auth/resendOTP", async (payload, { rejectWithValue }) => {
   try {
-    const { data } = await api.post("/auth/resend-otp", payload);
-    return data;
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.message || "Resend OTP failed",
-    );
+    const body = (await api.post("/auth/resend-otp", payload)).data;
+    return unwrap<{ message: string }>(body);
+  } catch (err) {
+    return rejectWithValue(rejection(err));
   }
 });
 
-export const loginUser = createAsyncThunk<
-  User,
-  { email: string; password: string },
-  { rejectValue: string }
->("auth/login", async (payload, { rejectWithValue }) => {
+export const refreshSession = createAsyncThunk<
+  { user: AuthUser; token: string; refreshTokenExpiresAt: string },
+  { refreshToken?: string } | void,
+  { rejectValue: AuthError }
+>("auth/refreshSession", async (arg, { rejectWithValue }) => {
   try {
-    const { data } = await api.post("/auth/login", payload);
-    const extracted = extractAuthPayload(data);
-
-    if (!extracted) {
-      return rejectWithValue("Login succeeded but tokens are missing");
+    const rt =
+      (arg as { refreshToken?: string } | void)?.refreshToken ??
+      (await tokenStore.getRefresh()) ??
+      "";
+    if (!rt) {
+      return rejectWithValue({
+        code: "NO_REFRESH_TOKEN",
+        message: "No refresh token available",
+      });
     }
-
-    await tokenStore.set(extracted.accessToken, extracted.refreshToken);
-    return toUser(extracted);
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.message || error?.message || "Login failed",
-    );
-  }
-});
-
-export const googleLogin = createAsyncThunk<
-  User,
-  { token: string },
-  { rejectValue: string }
->("auth/googleLogin", async (payload, { rejectWithValue }) => {
-  try {
-    const { data } = await api.post("/auth/google", payload);
-    const extracted = extractAuthPayload(data);
-
-    if (!extracted) {
-      return rejectWithValue("Google login succeeded but tokens are missing");
-    }
-
-    await tokenStore.set(extracted.accessToken, extracted.refreshToken);
-    return toUser(extracted);
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.message || "Google login failed",
-    );
-  }
-});
-
-export const logoutUser = createAsyncThunk<void, void, { rejectValue: string }>(
-  "auth/logoutUser",
-  async (_, { dispatch }) => {
-    try {
-      await api.post("/auth/logout");
-    } catch {
-      // best-effort — local cleanup happens regardless
-    } finally {
-      await tokenStore.clear();
-      dispatch(logout());
-    }
-  },
-);
-
-/* --------------------------- Push token registry -------------------------- */
-
-export const registerPushToken = createAsyncThunk<
-  { success: boolean },
-  { token: string; device?: string },
-  { rejectValue: string }
->("auth/registerPushToken", async (payload, { rejectWithValue }) => {
-  try {
-    const { data } = await api.post("/auth/register-push-token", payload);
-    return data;
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.message || "Push token registration failed",
-    );
-  }
-});
-
-/* ------------------------------- Addresses -------------------------------- */
-
-export const saveUserAddress = createAsyncThunk<
-  { addresses?: Address[]; address?: Address; message?: string },
-  {
-    label: string;
-    details: string;
-    latitude: number;
-    longitude: number;
-  },
-  { rejectValue: string }
->("user/saveUserAddress", async (payload, { rejectWithValue }) => {
-  try {
-    const { data } = await api.patch("/users/me/address", payload);
-    return data;
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.error ||
-        error?.response?.data?.message ||
-        "Failed to save address",
-    );
-  }
-});
-
-export const getUserAddress = createAsyncThunk<
-  { addresses: Address[] },
-  void,
-  { rejectValue: string }
->("user/getUserAddress", async (_, { rejectWithValue }) => {
-  try {
-    const { data } = await api.get("/users/me/address");
+    const body = (await api.post("/auth/refresh", { refreshToken: rt })).data;
+    const p = unwrap<RefreshResponse>(body);
+    await tokenStore.set(p.accessToken, p.refreshToken);
     return {
-      addresses: Array.isArray(data?.addresses) ? data.addresses : [],
+      user: p.user,
+      token: p.accessToken,
+      refreshTokenExpiresAt: p.refreshTokenExpiresAt,
     };
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.error ||
-        error?.response?.data?.message ||
-        "Failed to fetch address",
-    );
+  } catch (err) {
+    return rejectWithValue(rejection(err));
   }
 });
 
-export const removeUserAddress = createAsyncThunk<
-  { addresses: Address[] },
-  { addressId: string },
-  { rejectValue: string }
->("user/removeUserAddress", async ({ addressId }, { rejectWithValue }) => {
-  try {
-    const { data } = await api.delete(`/users/me/address/${addressId}`);
-    return data;
-  } catch (error: any) {
-    return rejectWithValue(
-      error?.response?.data?.error ||
-        error?.response?.data?.message ||
-        "Failed to remove address",
-    );
-  }
-});
-
-/* --------------------------- Session hydration ---------------------------- */
-
-/**
- * Runs on app boot. Returns `{ token: null, user: null }` when there is no
- * session — callers should treat that as "show login", not as an error.
- *
- * If the access token is expired but a refresh token exists, the response
- * interceptor in `api.ts` will transparently refresh before this call
- * resolves. If refresh fails, `onRefreshFailed` fires (signs the user out)
- * and this thunk also resolves to a null session.
- */
-export const initializeAuth = createAsyncThunk<
-  { token: string | null; user: User | null },
+export const logoutUser = createAsyncThunk<
   void,
-  { rejectValue: string }
+  void,
+  { rejectValue: AuthError }
+>("auth/logoutUser", async () => {
+  try {
+    const rt = await tokenStore.getRefresh();
+    if (rt) {
+      await api.post("/auth/logout", { refreshToken: rt });
+    }
+  } catch {
+  } finally {
+    await tokenStore.clear();
+  }
+});
+
+export const me = createAsyncThunk<
+  MeResponse,
+  void,
+  { rejectValue: AuthError }
+>("auth/me", async (_, { rejectWithValue }) => {
+  try {
+    const body = (await api.get("/auth/me")).data;
+    return unwrap<MeResponse>(body);
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+export const initializeAuth = createAsyncThunk<
+  { user: AuthUser | null; token: string | null },
+  void,
+  { rejectValue: AuthError }
 >("auth/initialize", async () => {
   const access = await tokenStore.getAccess();
   const refresh = await tokenStore.getRefresh();
-
-  if (!access && !refresh) {
-    return { token: null, user: null };
-  }
+  if (!access && !refresh) return { user: null, token: null };
 
   try {
-    const { data } = await api.get("/auth/me");
-    const userData = (data?.user ?? data) as Omit<User, "token">;
-    const accessToken = (await tokenStore.getAccess()) ?? "";
-
+    const body = (await api.get("/auth/me")).data;
+    const p = unwrap<MeResponse>(body);
+    const current = (await tokenStore.getAccess()) ?? "";
     return {
-      token: accessToken,
-      user: { ...userData, token: accessToken },
+      user: {
+        id: p.id,
+        email: p.email,
+        type: p.type,
+        isOrgWide: p.isOrgWide,
+        permissions: p.permissions ?? [],
+        branchIds: p.branchIds ?? [],
+        sessionId: p.sessionId ?? null,
+      },
+      token: current,
     };
-  } catch {
-    await tokenStore.clear();
-    return { token: null, user: null };
+  } catch (err: any) {
+    // Only discard tokens for real auth failures — keep them on network blips
+    const status = err?.response?.status;
+    if (status === 401 || status === 403) {
+      await tokenStore.clear();
+    }
+    return { user: null, token: null };
   }
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                   Slice                                    */
-/* -------------------------------------------------------------------------- */
+export const resetPassword = createAsyncThunk<
+  ResetPasswordResponse,
+  { resetToken: string; newPassword: string },
+  { rejectValue: AuthError }
+>("auth/resetPassword", async (payload, { rejectWithValue }) => {
+  try {
+    const body = (await api.post("/auth/reset-password", payload)).data;
+    return unwrap<ResetPasswordResponse>(body);
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+export const listSessions = createAsyncThunk<
+  SessionInfo[],
+  void,
+  { rejectValue: AuthError }
+>("auth/listSessions", async (_, { rejectWithValue }) => {
+  try {
+    const body = (await api.get("/auth/sessions")).data;
+    return unwrap<SessionInfo[]>(body) ?? [];
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+
+/**
+ * DELETE /auth/sessions/:sessionId
+ * Response: 204
+ */
+export const revokeSession = createAsyncThunk<
+  { sessionId: string },
+  { sessionId: string },
+  { rejectValue: AuthError }
+>("auth/revokeSession", async ({ sessionId }, { rejectWithValue }) => {
+  try {
+    await api.delete(`/auth/sessions/${encodeURIComponent(sessionId)}`);
+    return { sessionId };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+
+/**
+ * POST /auth/sessions/revoke-others
+ * Response: { revokedCount }
+ */
+export const revokeOtherSessions = createAsyncThunk<
+  RevokeOthersResponse,
+  void,
+  { rejectValue: AuthError }
+>("auth/revokeOtherSessions", async (_, { rejectWithValue }) => {
+  try {
+    const body = (await api.post("/auth/sessions/revoke-others", {})).data;
+    return unwrap<RevokeOthersResponse>(body);
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+
+export const deleteAccount = createAsyncThunk<
+  void,
+  { password: string },
+  { rejectValue: AuthError }
+>("auth/deleteAccount", async ({ password }, { rejectWithValue }) => {
+  try {
+    await api.delete("/auth/account", { data: { password } });
+    await tokenStore.clear();
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
 
 const authSlice = createSlice({
   name: "auth",
   initialState,
   reducers: {
-    /**
-     * Pure state reset. Does NOT touch SecureStore — the interceptor calls
-     * this *after* it has already cleared tokens on a failed refresh.
-     * For user-initiated logout, dispatch `logoutUser()` instead.
-     */
-    logout: (state) => {
-      state.user = null;
-      state.isAuthenticated = false;
-      state.addresses = [];
-      state.otpSent = false;
-      state.status = "idle";
-      state.error = null;
-      state.pendingEmail = null;
+    /** Pure state reset. Does NOT touch SecureStore. */
+    logout(state) {
+      Object.assign(state, initialState);
     },
-    clearAuthError: (state) => {
+    clearAuthError(state) {
       state.error = null;
+      state.lastError = null;
+    },
+    clearResetPasswordFlag(state) {
+      state.resetPasswordSucceeded = false;
     },
   },
   extraReducers: (builder) => {
     builder
-      /* ----------------------------- Signup ----------------------------- */
-      .addCase(signup.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(signup.fulfilled, (state, action) => {
-        state.loading = false;
-        state.otpSent = true;
-        state.pendingEmail = action.meta.arg.email;
-      })
-      .addCase(signup.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Signup failed";
-      })
-
-      /* ------------------------------ Login ----------------------------- */
-      .addCase(loginUser.pending, (state) => {
-        state.loading = true;
+      /* ── register ─────────────────────────────────────────── */
+      .addCase(register.pending, (state) => {
         state.status = "loading";
         state.error = null;
+        state.lastError = null;
       })
-      .addCase(loginUser.fulfilled, (state, action) => {
-        state.loading = false;
+      .addCase(register.fulfilled, (state, action) => {
         state.status = "succeeded";
-        state.user = action.payload;
-        state.isAuthenticated = true;
+        state.otpSent = action.payload.otpSent;
+        state.pendingEmail = action.payload.user.email;
+        state.customerId = action.payload.customerId;
+        // No tokens yet — not authenticated until verifyOTP/login succeeds.
       })
-      .addCase(loginUser.rejected, (state, action) => {
-        state.loading = false;
+      .addCase(register.rejected, (state, action) => {
         state.status = "failed";
-        state.error = action.payload || "Login failed";
+        state.error = action.payload?.message ?? "Registration failed";
+        state.lastError = action.payload ?? null;
       })
 
-      /* ---------------------------- Verify OTP -------------------------- */
-      .addCase(verifyOTP.pending, (state) => {
-        state.loading = true;
+      /* ── login ────────────────────────────────────────────── */
+      .addCase(login.pending, (state) => {
+        state.status = "loading";
         state.error = null;
+        state.lastError = null;
+      })
+      .addCase(login.fulfilled, (state, action) => {
+        state.status = "succeeded";
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.sessionId = action.payload.sessionId;
+        state.refreshTokenExpiresAt = action.payload.refreshTokenExpiresAt;
+        state.isAuthenticated = true;
+        state.otpSent = false;
+        state.pendingEmail = null;
+      })
+      .addCase(login.rejected, (state, action) => {
+        state.status = "failed";
+        state.error = action.payload?.message ?? "Login failed";
+        state.lastError = action.payload ?? null;
+        state.isAuthenticated = false;
+      })
+
+      /* ── verify OTP ───────────────────────────────────────── */
+      .addCase(verifyOTP.pending, (state) => {
+        state.status = "loading";
+        state.error = null;
+        state.lastError = null;
       })
       .addCase(verifyOTP.fulfilled, (state, action) => {
-        state.loading = false;
-        state.user = action.payload;
+        state.status = "succeeded";
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.sessionId = action.payload.sessionId;
+        state.refreshTokenExpiresAt = action.payload.refreshTokenExpiresAt;
         state.isAuthenticated = true;
         state.otpSent = false;
       })
       .addCase(verifyOTP.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "OTP verification failed";
+        state.status = "failed";
+        state.error = action.payload?.message ?? "OTP verification failed";
+        state.lastError = action.payload ?? null;
       })
 
-      /* ---------------------------- Resend OTP -------------------------- */
-      .addCase(resendOTP.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
+      /* ── resend OTP ───────────────────────────────────────── */
       .addCase(resendOTP.fulfilled, (state) => {
-        state.loading = false;
         state.otpSent = true;
       })
       .addCase(resendOTP.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Resend OTP failed";
+        state.error = action.payload?.message ?? "Resend OTP failed";
+        state.lastError = action.payload ?? null;
       })
 
-      /* --------------------------- Google login ------------------------- */
-      .addCase(googleLogin.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(googleLogin.fulfilled, (state, action) => {
-        state.loading = false;
-        state.user = action.payload;
+      /* ── refresh ──────────────────────────────────────────── */
+      .addCase(refreshSession.fulfilled, (state, action) => {
+        state.user = {
+          ...(state.user ?? {}),
+          ...action.payload.user,
+        } as AuthUser;
+        state.token = action.payload.token;
+        state.refreshTokenExpiresAt = action.payload.refreshTokenExpiresAt;
         state.isAuthenticated = true;
       })
-      .addCase(googleLogin.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Google login failed";
-      })
-
-      /* ----------------------------- Logout ----------------------------- */
-      .addCase(logoutUser.fulfilled, (state) => {
-        state.user = null;
+      .addCase(refreshSession.rejected, (state, action) => {
         state.isAuthenticated = false;
-        state.addresses = [];
-        state.otpSent = false;
-        state.status = "idle";
-        state.error = null;
-        state.pendingEmail = null;
+        state.user = null;
+        state.token = null;
+        state.sessionId = null;
+        state.lastError = action.payload ?? null;
       })
 
-      /* ------------------------ Push token ------------------------------ */
-      .addCase(registerPushToken.fulfilled, () => {
-        // no state change needed
+      /* ── me ───────────────────────────────────────────────── */
+      .addCase(me.fulfilled, (state, action) => {
+        state.user = {
+          ...(state.user ?? {}),
+          ...action.payload,
+        } as AuthUser;
+        state.sessionId = action.payload.sessionId ?? state.sessionId;
+      })
+      .addCase(me.rejected, (state, action) => {
+        state.lastError = action.payload ?? null;
       })
 
-      /* ---------------------------- Addresses --------------------------- */
-      .addCase(saveUserAddress.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(saveUserAddress.fulfilled, (state, action) => {
-        state.loading = false;
-        if (Array.isArray(action.payload.addresses)) {
-          state.addresses = action.payload.addresses;
-        } else if (action.payload.address) {
-          state.addresses = [...state.addresses, action.payload.address];
-        }
-      })
-      .addCase(saveUserAddress.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Failed to save address";
-      })
-
-      .addCase(getUserAddress.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(getUserAddress.fulfilled, (state, action) => {
-        state.loading = false;
-        state.addresses = action.payload.addresses;
-      })
-      .addCase(getUserAddress.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Failed to fetch address";
-      })
-
-      .addCase(removeUserAddress.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(removeUserAddress.fulfilled, (state, action) => {
-        state.loading = false;
-        state.addresses = action.payload.addresses;
-      })
-      .addCase(removeUserAddress.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload || "Failed to remove address";
-      })
-
-      /* --------------------- Session hydration -------------------------- */
+      /* ── initializeAuth ───────────────────────────────────── */
       .addCase(initializeAuth.pending, (state) => {
         state.status = "loading";
       })
       .addCase(initializeAuth.fulfilled, (state, action) => {
         state.status = "succeeded";
         state.user = action.payload.user;
+        state.token = action.payload.token;
+        state.sessionId = action.payload.user?.sessionId ?? null;
         state.isAuthenticated = !!action.payload.user;
       })
       .addCase(initializeAuth.rejected, (state) => {
         state.status = "failed";
+        state.user = null;
+        state.token = null;
+        state.sessionId = null;
         state.isAuthenticated = false;
+      })
+
+      /* ── resetPassword ────────────────────────────────────── */
+      .addCase(resetPassword.pending, (state) => {
+        state.error = null;
+        state.lastError = null;
+        state.resetPasswordSucceeded = false;
+      })
+      .addCase(resetPassword.fulfilled, (state) => {
+        state.resetPasswordSucceeded = true;
+      })
+      .addCase(resetPassword.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Password reset failed";
+        state.lastError = action.payload ?? null;
+      })
+
+      /* ── sessions ─────────────────────────────────────────── */
+      .addCase(listSessions.pending, (state) => {
+        state.sessionsLoading = true;
+        state.lastError = null;
+      })
+      .addCase(listSessions.fulfilled, (state, action) => {
+        state.sessionsLoading = false;
+        state.sessions = action.payload;
+      })
+      .addCase(listSessions.rejected, (state, action) => {
+        state.sessionsLoading = false;
+        state.lastError = action.payload ?? null;
+      })
+      .addCase(revokeSession.fulfilled, (state, action) => {
+        state.sessions = state.sessions.filter(
+          (s) => s.sessionId !== action.payload.sessionId,
+        );
+      })
+      .addCase(revokeSession.rejected, (state, action) => {
+        state.lastError = action.payload ?? null;
+      })
+      .addCase(revokeOtherSessions.fulfilled, (state) => {
+        state.sessions = state.sessions.filter((s) => s.isCurrent);
+      })
+      .addCase(revokeOtherSessions.rejected, (state, action) => {
+        state.lastError = action.payload ?? null;
+      })
+
+      /* ── logoutUser (reset on success) ────────────────────── */
+      .addCase(logoutUser.fulfilled, (state) => {
+        Object.assign(state, initialState);
+      })
+
+      /* ── deleteAccount (reset on success) ─────────────────── */
+      .addCase(deleteAccount.fulfilled, (state) => {
+        Object.assign(state, initialState);
+      })
+      .addCase(deleteAccount.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Failed to delete account";
+        state.lastError = action.payload ?? null;
       });
   },
 });
 
-export const { logout, clearAuthError } = authSlice.actions;
+export const { logout, clearAuthError, clearResetPasswordFlag } =
+  authSlice.actions;
 
 export const wireRefreshFailure = (dispatch: Dispatch) => {
   registerRefreshFailureHandler(() => {

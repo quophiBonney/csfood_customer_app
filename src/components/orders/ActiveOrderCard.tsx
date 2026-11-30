@@ -53,7 +53,7 @@ export default function ActiveOrderCard({
             <AppText size="label" style={styles.etaCaption}>
               EST. ARRIVAL
             </AppText>
-            <AppText size="title" style={styles.etaValue}>
+            <AppText size="body2" style={styles.etaValue}>
               {etaText}
             </AppText>
           </View>
@@ -75,7 +75,7 @@ export default function ActiveOrderCard({
         </View>
 
         <View style={styles.priceBadge}>
-          <AppText size="bonney" style={styles.priceText}>
+          <AppText size="body2" style={styles.priceText}>
             GHS {order.total.toFixed(2)}
           </AppText>
         </View>

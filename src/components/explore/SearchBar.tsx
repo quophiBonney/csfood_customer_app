@@ -12,7 +12,7 @@ type Props = {
 export default function SearchBar({
   value,
   onChange,
-  placeholder = "Search dishes, restaurants…",
+  placeholder = "Search dishes, drinks...",
   autoFocus,
 }: Props) {
   return (

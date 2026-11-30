@@ -449,6 +449,11 @@ function OrderTrackingView({
                 {STATUS_LABEL[order.status]}
               </AppText>
             </View>
+            <View className="h-3">
+              <AppText size="bonney" style={{ color: COLORS.textMuted }}>
+                |
+              </AppText>
+            </View>
             <View>
               <AppText size="label">
                 {isDelivered
@@ -804,16 +809,16 @@ const styles = StyleSheet.create({
     borderColor: "#FFEDD5",
   },
   courierChat: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 19,
     backgroundColor: COLORS.faded,
     alignItems: "center",
     justifyContent: "center",
   },
   courierBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 19,
     backgroundColor: COLORS.primary,
     alignItems: "center",

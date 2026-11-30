@@ -105,7 +105,7 @@ export default function OrdersScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
       <View style={styles.header}>
-        <AppText size="header2" style={{ color: COLORS.text }}>
+        <AppText size="header" style={{ color: COLORS.text }}>
           My orders
         </AppText>
       </View>

@@ -1,8 +1,13 @@
+import {
+  CategoryFilterState,
+  DEFAULT_CATEGORY_FILTERS,
+  applyCategoryFilters,
+} from "@/components/categories/filterTypes";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   FlatList,
   Image,
@@ -23,6 +28,7 @@ export type TopPick = {
   reviews: string;
   deliveryFeeThreshold: number;
   price: number;
+  discountPercent?: number;
 };
 
 type TopPicksProps = {
@@ -31,6 +37,7 @@ type TopPicksProps = {
   onSeeAllPress?: () => void;
   onItemPress?: (item: TopPick) => void;
   onFavoriteToggle?: (item: TopPick, isFavorite: boolean) => void;
+  filters?: CategoryFilterState;
 };
 
 const DEFAULT_ITEMS: TopPick[] = [
@@ -46,6 +53,7 @@ const DEFAULT_ITEMS: TopPick[] = [
     reviews: "335+",
     deliveryFeeThreshold: 26,
     price: 8.99,
+    discountPercent: 10,
   },
   {
     id: "2",
@@ -59,6 +67,7 @@ const DEFAULT_ITEMS: TopPick[] = [
     reviews: "210+",
     deliveryFeeThreshold: 26,
     price: 10.49,
+    discountPercent: 25,
   },
   {
     id: "3",
@@ -84,14 +93,21 @@ export default function ActualCategories({
   onSeeAllPress,
   onItemPress,
   onFavoriteToggle,
+  filters = DEFAULT_CATEGORY_FILTERS,
 }: TopPicksProps) {
   const { width: screenWidth } = useWindowDimensions();
   const cardWidth = Math.min(screenWidth * 0.78, 200);
 
+  // Sort + filter the list using the settings from the bottom sheet
+  const visibleItems = useMemo(
+    () => applyCategoryFilters(items, filters),
+    [items, filters],
+  );
+
   return (
     <View style={styles.container}>
       <FlatList
-        data={items}
+        data={visibleItems}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         scrollEnabled={false}
@@ -169,19 +185,22 @@ function PickCard({
                 GHS {item.price.toFixed(2)}
               </AppText>
             </View>
-            <View className="flex flex-row justify-between items-center gap-5">
-              <AppText size="label2" style={{ color: COLORS.textMuted }}>
-                Discount
-              </AppText>
-              <View
-                className="px-3 rounded"
-                style={{ backgroundColor: COLORS.primary }}
-              >
-                <AppText size="label2" style={{ color: COLORS.white }}>
-                  90%
+
+            {!!item.discountPercent && item.discountPercent > 0 && (
+              <View className="flex flex-row justify-between items-center gap-5">
+                <AppText size="label2" style={{ color: COLORS.textMuted }}>
+                  Discount
                 </AppText>
+                <View
+                  className="px-3 rounded"
+                  style={{ backgroundColor: COLORS.primary }}
+                >
+                  <AppText size="label2" style={{ color: COLORS.white }}>
+                    {item.discountPercent}%
+                  </AppText>
+                </View>
               </View>
-            </View>
+            )}
           </View>
         </View>
       </View>

@@ -11,9 +11,9 @@ import {
 
 // Darkens top (for back/heart buttons) and bottom (for sheet seam)
 const DEFAULT_GRADIENT = [
-  "rgba(0,0,0,0.45)",
+  "rgba(0,0,0,0.40)",
   "rgba(0,0,0,0)",
-  "rgba(0,0,0,0.35)",
+  "rgba(0,0,0,0.55)",
 ] as const;
 
 const DEFAULT_LOCATIONS = [0, 0.5, 1] as const;
