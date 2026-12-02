@@ -1,5 +1,8 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+// ⚠️ Adjust these import paths to match your project.
+import type { AppDispatch } from "@/store";
+import { clearAuthError, login } from "@/store/slices/authSlice";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -20,6 +23,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useDispatch } from "react-redux";
+
 const CARD_OVERLAP = 40;
 
 // Higher = blurrier. Around 4-8 looks good; Android may need slightly higher values.
@@ -34,6 +39,8 @@ const HERO_GRADIENT = [
   "rgba(240, 90, 40, 0.95)",
 ] as const;
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 type FocusedField = "email" | "password" | null;
 
 const TOP_INSET =
@@ -41,6 +48,7 @@ const TOP_INSET =
 
 export default function Login() {
   const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
   const { height } = useWindowDimensions();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -51,11 +59,17 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [focused, setFocused] = useState<FocusedField>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState<boolean>(false);
   const [viewportHeight, setViewportHeight] = useState<number>(height);
 
   const heroHeight = Math.max(height * 0.4, 330);
   const canSubmit = email.trim().length > 0 && password.length > 0 && !loading;
+
+  // Start each visit to this screen with a clean auth error
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch]);
 
   // Slide the form card to the top of the screen (under the status bar)
   const scrollToForm = () => {
@@ -96,13 +110,38 @@ export default function Login() {
 
   const handleBlur = () => setFocused(null);
 
+  // Clears the banner as soon as the user starts fixing something
+  const withClear =
+    (setter: (v: string) => void) =>
+    (value: string): void => {
+      if (formError) setFormError(null);
+      setter(value);
+    };
+
   const handleSignIn = async (): Promise<void> => {
     if (!canSubmit) return;
+
+    if (!EMAIL_RE.test(email.trim())) {
+      setFormError("Enter a valid email address.");
+      return;
+    }
+
     try {
       setLoading(true);
+      setFormError(null);
       Keyboard.dismiss();
-      router.push("/(tabs)");
-      // TODO: call your login API / dispatch your login thunk here
+
+      const result = await dispatch(login({ email, password }));
+
+      if (login.rejected.match(result)) {
+        setFormError(
+          result.payload?.message ?? "Sign in failed. Please try again.",
+        );
+      }
+      // On success there is nothing to do here: the tokens are saved securely
+      // on the device and the root layout sees the signed-in user and moves
+      // them to the home screen (or to the OTP screen if the email is still
+      // unverified). They stay signed in on later app launches.
     } finally {
       setLoading(false);
     }
@@ -173,7 +212,7 @@ export default function Login() {
               placeholder="Email"
               placeholderTextColor="#9CA3AF"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={withClear(setEmail)}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -202,7 +241,7 @@ export default function Login() {
               placeholder="Password"
               placeholderTextColor="#9CA3AF"
               value={password}
-              onChangeText={setPassword}
+              onChangeText={withClear(setPassword)}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
@@ -232,11 +271,24 @@ export default function Login() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity className="mb-6 self-end" activeOpacity={0.7}>
+          <TouchableOpacity className="mb-3 self-end" activeOpacity={0.7}>
             <AppText size="label" className="text-gray-500">
               Forgot your password?
             </AppText>
           </TouchableOpacity>
+
+          {/* Error banner (wrong password, locked account, network error…) */}
+          <View className="mb-3 min-h-[20px]">
+            {formError ? (
+              <AppText
+                size="caption"
+                style={styles.errorText}
+                accessibilityLiveRegion="polite"
+              >
+                {formError}
+              </AppText>
+            ) : null}
+          </View>
 
           {/* Sign in */}
           <TouchableOpacity
@@ -315,6 +367,7 @@ const styles = StyleSheet.create({
 
   title: { color: COLORS.primary },
   link: { color: COLORS.primary },
+  errorText: { color: "#DC2626" },
 
   // Shared field container (email + password use the exact same style)
   input: {

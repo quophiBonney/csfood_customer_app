@@ -5,17 +5,19 @@ import {
   Inter_700Bold,
 } from "@expo-google-fonts/inter";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import { Stack, router, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { Provider } from "react-redux";
+import { Provider, useDispatch, useSelector } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { COLORS } from "../constants/colors";
 import "../global.css";
+import type { AppDispatch, RootState } from "../store";
 import { persistor, store } from "../store";
+import { initializeAuth, logoutUser } from "../store/slices/authSlice";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -30,25 +32,83 @@ function AppLoader() {
 }
 
 function RootNavigator() {
-  // 1. Get the user state from Redux.
-  // const { user } = useSelector((state: RootState) => state.auth);
+  const dispatch = useDispatch<AppDispatch>();
+  const segments = useSegments();
+  const { user, isAuthenticated } = useSelector(
+    (state: RootState) => state.auth,
+  );
 
-  // 2. Render the Stack declaratively. No useEffect needed.
+  // True once the stored tokens have been checked against the backend (/auth/me).
+  // Tokens live in SecureStore (not redux-persist), so this is the single source
+  // of truth for "is this person signed in" on app start.
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    dispatch(initializeAuth()).finally(() => {
+      if (active) setAuthReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [dispatch]);
+
+  // Route guard
+  //   not signed in            → login
+  //   signed in, unverified    → OTP screen
+  //   signed in, verified      → home (tabs)
+  useEffect(() => {
+    if (!authReady) return;
+
+    const [group, screen] = segments as string[];
+    const inAuthGroup = group === "(auth)";
+    const onVerifyScreen = inAuthGroup && screen === "verifyotp";
+
+    // The backend lets any account type log in; this is the customer app.
+    if (isAuthenticated && user && user.type !== "customer") {
+      dispatch(logoutUser());
+      return;
+    }
+
+    if (!isAuthenticated) {
+      if (!inAuthGroup) router.replace("/login");
+      return;
+    }
+
+    // Backend issues tokens to "pending_verification" users on login,
+    // so keep them on the OTP screen until the email is verified.
+    if (user?.status === "pending_verification") {
+      if (!onVerifyScreen) {
+        router.replace({
+          pathname: "/verifyotp",
+          params: { email: user.email },
+        });
+      }
+      return;
+    }
+
+    if (inAuthGroup) router.replace("/(tabs)");
+  }, [authReady, isAuthenticated, user, segments, dispatch]);
+
   return (
     <>
       <Stack screenOptions={{ headerShown: false }}>
-        {/* <Stack.Protected guard={!user}> */}
         <Stack.Screen name="(auth)" />
-        {/* Contains login.tsx, verifyotp.tsx, etc. */}
-        {/* </Stack.Protected> */}
-        {/* <Stack.Protected guard={!!user}> */}
+        {/* Contains login.tsx, signup.tsx, verifyotp.tsx, etc. */}
         <Stack.Screen name="(tabs)" />
-        {/* </Stack.Protected> */}
       </Stack>
       <StatusBar style="auto" />
+
+      {/* Cover the stack until we know where to send the user (avoids a login flash) */}
+      {!authReady && (
+        <View style={StyleSheet.absoluteFill}>
+          <AppLoader />
+        </View>
+      )}
     </>
   );
 }
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     Inter_400Regular,

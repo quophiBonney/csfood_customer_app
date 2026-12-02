@@ -1,4 +1,7 @@
 import AppText from "@/constants/apptext";
+// ⚠️ Adjust these two import paths to match your project.
+import type { AppDispatch } from "@/store";
+import { clearAuthError, register } from "@/store/slices/authSlice";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
@@ -19,9 +22,15 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useDispatch } from "react-redux";
 
 const BRAND = "#F05A28";
 const CARD_OVERLAP = 40;
+
+// Matches backend registerSchema: password min 10 / max 200
+const PASSWORD_MIN = 10;
+const PASSWORD_MAX = 200;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // From src/app/(auth)/signup.tsx the project root is three levels up.
 // Adjust the number of ../ if your file lives somewhere else.
@@ -40,6 +49,7 @@ const TOP_INSET =
   Platform.OS === "ios" ? 50 : (RNStatusBar.currentHeight ?? 24) + 8;
 
 export default function Signup() {
+  const dispatch = useDispatch<AppDispatch>();
   const { height } = useWindowDimensions();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const lastNameRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -59,6 +69,7 @@ export default function Signup() {
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [focused, setFocused] = useState<FocusedField>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState<boolean>(false);
   const [viewportHeight, setViewportHeight] = useState<number>(height);
 
@@ -70,6 +81,11 @@ export default function Signup() {
     email.trim().length > 0 &&
     password.length > 0 &&
     !loading;
+
+  // Start each visit to this screen with a clean auth error
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch]);
 
   // Lift the focused field toward the top of the screen.
   // Fields near the top of the card scroll to the card's top edge (title visible);
@@ -115,13 +131,62 @@ export default function Signup() {
 
   const handleBlur = () => setFocused(null);
 
+  // Clears the banner as soon as the user starts fixing something
+  const withClear =
+    (setter: (v: string) => void) =>
+    (value: string): void => {
+      if (formError) setFormError(null);
+      setter(value);
+    };
+
+  const validate = (): string | null => {
+    if (!EMAIL_RE.test(email.trim())) return "Enter a valid email address.";
+    if (password.length < PASSWORD_MIN)
+      return `Password must be at least ${PASSWORD_MIN} characters.`;
+    if (password.length > PASSWORD_MAX) return "Password is too long.";
+    return null;
+  };
+
   const handleSignUp = async (): Promise<void> => {
     if (!canSubmit) return;
+
+    const problem = validate();
+    if (problem) {
+      setFormError(problem);
+      return;
+    }
+
     try {
       setLoading(true);
+      setFormError(null);
       Keyboard.dismiss();
-      // TODO: call your signup API / dispatch your signup thunk here
-      // { firstName, lastName, phone, email, password }
+
+      // Backend creates the Customer profile first, then the User login,
+      // then sends a verification OTP to the email.
+      const result = await dispatch(
+        register({
+          email,
+          password,
+          firstName,
+          lastName,
+          phone,
+        }),
+      );
+
+      if (register.fulfilled.match(result)) {
+        // result.payload.otpSent === false means the account was created but
+        // the code failed to send — the OTP screen should offer "Resend".
+        router.push({
+          pathname: "/verifyotp", // ⚠️ adjust to your OTP route
+          params: { email: result.payload.user.email },
+        });
+      } else {
+        setFormError(
+          result.payload?.message ??
+            result.error?.message ??
+            "Registration failed. Please try again.",
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -207,7 +272,7 @@ export default function Signup() {
                 placeholder="First name"
                 placeholderTextColor="#9CA3AF"
                 value={firstName}
-                onChangeText={setFirstName}
+                onChangeText={withClear(setFirstName)}
                 autoCapitalize="words"
                 autoCorrect={false}
                 autoComplete="given-name"
@@ -231,7 +296,7 @@ export default function Signup() {
                 placeholder="Last name"
                 placeholderTextColor="#9CA3AF"
                 value={lastName}
-                onChangeText={setLastName}
+                onChangeText={withClear(setLastName)}
                 autoCapitalize="words"
                 autoCorrect={false}
                 autoComplete="family-name"
@@ -258,7 +323,7 @@ export default function Signup() {
               placeholder="Phone number"
               placeholderTextColor="#9CA3AF"
               value={phone}
-              onChangeText={setPhone}
+              onChangeText={withClear(setPhone)}
               keyboardType="phone-pad"
               autoCorrect={false}
               autoComplete="tel"
@@ -284,7 +349,7 @@ export default function Signup() {
               placeholder="Email"
               placeholderTextColor="#9CA3AF"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={withClear(setEmail)}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -302,16 +367,16 @@ export default function Signup() {
 
           {/* Password */}
           <View
-            className="mb-5 h-[52px] flex-row items-center rounded-xl pl-4 pr-2"
+            className="mb-2 h-[52px] flex-row items-center rounded-xl pl-4 pr-2"
             style={boxStyle("password")}
             onLayout={trackField(["password"])}
           >
             <TextInput
               ref={passwordRef}
-              placeholder="Password"
+              placeholder={`Password (min ${PASSWORD_MIN} characters)`}
               placeholderTextColor="#9CA3AF"
               value={password}
-              onChangeText={setPassword}
+              onChangeText={withClear(setPassword)}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
@@ -321,6 +386,7 @@ export default function Signup() {
               onSubmitEditing={handleSignUp}
               onFocus={() => handleFocus("password")}
               onBlur={handleBlur}
+              maxLength={PASSWORD_MAX}
               className="flex-1 text-base text-gray-900"
               style={styles.innerInput}
             />
@@ -339,6 +405,19 @@ export default function Signup() {
                 color={focused === "password" ? BRAND : "#9CA3AF"}
               />
             </TouchableOpacity>
+          </View>
+
+          {/* Error banner (validation + server errors, e.g. email already exists) */}
+          <View className="mb-3 min-h-[20px]">
+            {formError ? (
+              <AppText
+                size="caption"
+                style={styles.errorText}
+                accessibilityLiveRegion="polite"
+              >
+                {formError}
+              </AppText>
+            ) : null}
           </View>
 
           {/* Sign up */}
@@ -418,6 +497,7 @@ const styles = StyleSheet.create({
 
   title: { color: BRAND },
   link: { color: BRAND },
+  errorText: { color: "#DC2626" },
 
   // Shared field container (every field uses the exact same style)
   input: {

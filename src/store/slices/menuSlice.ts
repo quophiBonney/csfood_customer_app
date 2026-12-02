@@ -1,478 +1,356 @@
-import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
-import axios from "axios";
-import { baseUrl } from "@/services/api";
+import { api } from "@/services/api";
+import {
+  createAsyncThunk,
+  createSelector,
+  createSlice,
+} from "@reduxjs/toolkit";
 
-type ApiMenuItem = {
+/* ────────────────────────────────────────────────────────────────
+ * Types — mirror what the PUBLIC menu endpoints return
+ *   GET /menu/categories  → MenuCategory[]
+ *   GET /menu/items       → MenuItem[]   (per branch)
+ * All prices are integer MINOR units (e.g. pesewas), never decimals.
+ * ──────────────────────────────────────────────────────────────── */
+
+export type MenuCategory = {
   _id: string;
   name: string;
-  price: number;
-  image?: string;
-  imagePublicId?: string;
-  isAvailable?: boolean;
-  averageRating?: number;
-  rating?: number;
-  ratings?: { userId: string; value: number; comment?: string }[];
+  description?: string;
+  imageUrl?: string;
+  sortOrder?: number;
+  isActive?: boolean;
 };
 
-type ApiMenu = {
+export type MenuModifier = {
   _id: string;
-  restaurantId: string;
   name: string;
-  menuImage?: string;
-  menuImagePublicId?: string;
-  items: ApiMenuItem[];
-  createdAt?: string;
-  updatedAt?: string;
-  __v?: number;
+  priceMinor: number;
+  category?: string; // free-form group label: "Drinks", "Extras", "Sides"…
 };
 
 export type MenuItem = {
   _id: string;
+  categoryId: string;
   name: string;
-  price: number;
-  image?: string;
-  imagePublicId?: string;
-  isAvailable: boolean;
-  averageRating: number;
-  rating?: number;
-  ratings?: { userId: string; value: number; comment?: string }[];
-  restaurantId: string;
+  description?: string;
+  imageUrl?: string;
+  /** Already resolved for the requested branch (branch override applied). */
+  priceMinor: number;
+  modifiers: MenuModifier[];
 };
 
-export type Menu = {
-  _id: string;
-  restaurantId: string;
-  name: string;
-  menuImage?: string;
-  menuImagePublicId?: string;
+type LoadStatus = "idle" | "loading" | "succeeded" | "failed";
+
+/** Items for ONE category at ONE branch. Kept apart from the home `items` list. */
+type CategoryItemsEntry = {
   items: MenuItem[];
-  createdAt?: string;
-  updatedAt?: string;
-  __v?: number;
-};
-
-type MenuState = {
-  menus: Menu[];
-  selectedMenu: Menu | null;
-  loading: boolean;
+  status: LoadStatus;
   error: string | null;
 };
 
-const initialState: MenuState = {
-  menus: [],
-  selectedMenu: null,
-  loading: false,
-  error: null,
+type MenuState = {
+  categories: MenuCategory[];
+  categoriesStatus: LoadStatus;
+  categoriesError: string | null;
+
+  items: MenuItem[];
+  /** Branch the current `items` belong to (prices/availability are per branch). */
+  itemsBranchId: string | null;
+  itemsStatus: LoadStatus;
+  itemsError: string | null;
+
+  /**
+   * Per-category item lists, keyed by `${branchId}:${categoryId}`.
+   * Used by the category screen; the home menu list uses `items` above.
+   */
+  categoryItems: Record<string, CategoryItemsEntry>;
 };
 
-const getApiErrorMessage = (error: any, fallback: string) =>
-  error?.response?.data?.error ||
-  error?.response?.data?.message ||
-  error?.message ||
-  fallback;
+const initialState: MenuState = {
+  categories: [],
+  categoriesStatus: "idle",
+  categoriesError: null,
 
-const normalizeMenuItem = (
-  item: ApiMenuItem,
-  restaurantId: string,
-): MenuItem => ({
-  _id: item._id,
-  name: item.name,
-  price: item.price,
-  image: item.image,
-  imagePublicId: item.imagePublicId,
-  isAvailable: item.isAvailable ?? true,
-  averageRating: item.averageRating ?? 0,
-  rating: item.rating,
-  ratings: item.ratings ?? [],
-  restaurantId,
+  items: [],
+  itemsBranchId: null,
+  itemsStatus: "idle",
+  itemsError: null,
+
+  categoryItems: {},
+};
+
+/* ────────────────────────────────────────────────────────────────
+ * Helpers
+ * ──────────────────────────────────────────────────────────────── */
+
+/** Cache key for per-category items. */
+export const categoryItemsKey = (branchId: string, categoryId: string) =>
+  `${branchId}:${categoryId}`;
+
+/** Change to your currency symbol / code. */
+export const CURRENCY_SYMBOL = "GH₵";
+
+/** 2550 → "GH₵ 25.50" */
+export const formatPrice = (minor: number, symbol: string = CURRENCY_SYMBOL) =>
+  `${symbol} ${(minor / 100).toFixed(2)}`;
+
+/** Item price + the chosen modifiers, in minor units. */
+export const itemTotalMinor = (
+  item: Pick<MenuItem, "priceMinor" | "modifiers">,
+  selectedModifierIds: string[] = [],
+) => {
+  const chosen = new Set(selectedModifierIds);
+  const extras = item.modifiers
+    .filter((m) => chosen.has(m._id))
+    .reduce((sum, m) => sum + m.priceMinor, 0);
+  return item.priceMinor + extras;
+};
+
+/** Group an item's modifiers by their label for display ("Drinks", "Extras"…). */
+export const groupModifiers = (modifiers: MenuModifier[]) => {
+  const groups: Record<string, MenuModifier[]> = {};
+  for (const m of modifiers) {
+    const key = m.category?.trim() || "Extras";
+    (groups[key] ??= []).push(m);
+  }
+  return Object.entries(groups).map(([title, data]) => ({ title, data }));
+};
+
+/** Accepts `[...]`, `{ data: [...] }` or `{ data: { <key>: [...] } }`. */
+function unwrapList<T>(body: any, key: string): T[] {
+  const d = body?.data ?? body;
+  if (Array.isArray(d)) return d as T[];
+  if (Array.isArray(d?.[key])) return d[key] as T[];
+  return [];
+}
+
+function errorMessage(err: any, fallback: string): string {
+  const body = err?.response?.data;
+  const e = body?.error ?? body;
+  if (typeof e === "string") return e;
+  return e?.message ?? err?.message ?? fallback;
+}
+
+const normalizeCategory = (c: any): MenuCategory => ({
+  _id: String(c._id),
+  name: c.name,
+  description: c.description,
+  imageUrl: c.imageUrl,
+  sortOrder: c.sortOrder ?? 0,
+  isActive: c.isActive ?? true,
 });
 
-const normalizeMenu = (menu: ApiMenu): Menu => ({
-  _id: menu._id,
-  restaurantId: menu.restaurantId,
-  name: menu.name,
-  menuImage: menu.menuImage,
-  menuImagePublicId: menu.menuImagePublicId,
-  createdAt: menu.createdAt,
-  updatedAt: menu.updatedAt,
-  __v: menu.__v,
-  items: (menu.items ?? []).map((item) =>
-    normalizeMenuItem(item, menu.restaurantId),
-  ),
+const normalizeItem = (i: any): MenuItem => ({
+  _id: String(i._id),
+  categoryId: String(i.categoryId),
+  name: i.name,
+  description: i.description,
+  imageUrl: i.imageUrl,
+  priceMinor: i.priceMinor ?? 0,
+  modifiers: (i.modifiers ?? []).map((m: any): MenuModifier => ({
+    _id: String(m._id),
+    name: m.name,
+    priceMinor: m.priceMinor ?? 0,
+    category: m.category,
+  })),
 });
 
-const normalizeMenus = (menus: ApiMenu[] = []): Menu[] =>
-  menus.map((menu) => normalizeMenu(menu));
+/* ────────────────────────────────────────────────────────────────
+ * Thunks
+ * ──────────────────────────────────────────────────────────────── */
 
-const replaceMenuInList = (menus: Menu[], updatedMenu: Menu) =>
-  menus.map((menu) => (menu._id === updatedMenu._id ? updatedMenu : menu));
-
-const removeMenuFromList = (menus: Menu[], menuId: string) =>
-  menus.filter((menu) => menu._id !== menuId);
-
-const updateMenuItemInMenu = (
-  menu: Menu,
-  itemId: string,
-  partialItem: Partial<MenuItem>,
-): Menu => ({
-  ...menu,
-  items: menu.items.map((item) =>
-    item._id === itemId
-      ? {
-          ...item,
-          ...partialItem,
-          restaurantId: partialItem.restaurantId ?? item.restaurantId,
-        }
-      : item,
-  ),
-});
-
-const removeMenuItemFromMenu = (menu: Menu, itemId: string): Menu => ({
-  ...menu,
-  items: menu.items.filter((item) => item._id !== itemId),
-});
-
-export const createMenu = createAsyncThunk<
-  Menu,
-  { restaurantId: string; data: FormData | Record<string, unknown> },
+/** GET /menu/categories — active categories, already sorted by the server. */
+export const fetchCategories = createAsyncThunk<
+  MenuCategory[],
+  void,
   { rejectValue: string }
->("menu/createMenu", async ({ restaurantId, data }, { rejectWithValue }) => {
+>("menu/fetchCategories", async (_, { rejectWithValue }) => {
   try {
-    const res = await axios.post(
-      `${baseUrl}/restaurants/${restaurantId}/menus`,
-      data,
-      {
-        headers:
-          data instanceof FormData
-            ? { "Content-Type": "multipart/form-data" }
-            : undefined,
-      },
-    );
-
-    return normalizeMenu(res.data as ApiMenu);
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to create menu"));
+    const res = await api.get("/menus/categories");
+    return unwrapList<any>(res.data, "categories").map(normalizeCategory);
+  } catch (err) {
+    return rejectWithValue(errorMessage(err, "Failed to load categories"));
   }
 });
 
-export const fetchMenus = createAsyncThunk<
-  Menu[],
-  string,
+/**
+ * GET /menu/items?branchId=…
+ * Returns only items that are active AND available at this branch, with the
+ * branch's price override already applied. Filter by category on the client
+ * with `selectItemsByCategory`.
+ */
+export const fetchMenuItems = createAsyncThunk<
+  MenuItem[],
+  { branchId: string },
   { rejectValue: string }
->("menu/fetchMenus", async (restaurantId, { rejectWithValue }) => {
+>("menu/fetchMenuItems", async ({ branchId }, { rejectWithValue }) => {
+  if (!branchId) {
+    return rejectWithValue("Please select a branch first.");
+  }
   try {
-    const res = await axios.get(`${baseUrl}/restaurants/${restaurantId}/menus`);
-    return normalizeMenus(res.data as ApiMenu[]);
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to fetch menus"));
+    const res = await api.get("/menus/items", { params: { branchId } });
+    return unwrapList<any>(res.data, "items").map(normalizeItem);
+  } catch (err) {
+    return rejectWithValue(errorMessage(err, "Failed to load menu items"));
   }
 });
 
-export const getMenusByRestaurant = createAsyncThunk<
-  Menu[],
-  string,
-  { rejectValue: string }
->("menu/getMenusByRestaurant", async (restaurantId, { rejectWithValue }) => {
-  try {
-    const res = await axios.get(`${baseUrl}/restaurants/${restaurantId}/menus`);
-    return normalizeMenus(res.data as ApiMenu[]);
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to fetch menus"));
-  }
-});
-
-export const getMenuById = createAsyncThunk<
-  Menu,
-  string,
-  { rejectValue: string }
->("menu/getMenuById", async (menuId, { rejectWithValue }) => {
-  try {
-    const res = await axios.get(`${baseUrl}/menus/${menuId}`);
-    return normalizeMenu(res.data as ApiMenu);
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to fetch menu"));
-  }
-});
-
-export const updateMenu = createAsyncThunk<
-  Menu,
-  { menuId: string; data: Partial<Menu> },
-  { rejectValue: string }
->("menu/updateMenu", async ({ menuId, data }, { rejectWithValue }) => {
-  try {
-    const res = await axios.put(`${baseUrl}/menus/${menuId}`, data);
-    return normalizeMenu(res.data as ApiMenu);
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to update menu"));
-  }
-});
-
-export const deleteMenu = createAsyncThunk<
-  string,
-  string,
-  { rejectValue: string }
->("menu/deleteMenu", async (menuId, { rejectWithValue }) => {
-  try {
-    await axios.delete(`${baseUrl}/menus/${menuId}`);
-    return menuId;
-  } catch (error: any) {
-    return rejectWithValue(getApiErrorMessage(error, "Failed to delete menu"));
-  }
-});
-
-export const updateMenuItem = createAsyncThunk<
-  { menuId: string; itemId: string; updatedItem: Partial<MenuItem> },
-  { menuId: string; itemId: string; data: Partial<MenuItem> },
+/**
+ * GET /menu/items?branchId=…&categoryId=…
+ * Items of ONE category at ONE branch (branch price/availability applied).
+ * Independent of fetchMenuItems — it never touches the home `items` list.
+ */
+export const fetchCategoryItems = createAsyncThunk<
+  MenuItem[],
+  { branchId: string; categoryId: string },
   { rejectValue: string }
 >(
-  "menu/updateMenuItem",
-  async ({ menuId, itemId, data }, { rejectWithValue }) => {
+  "menu/fetchCategoryItems",
+  async ({ branchId, categoryId }, { rejectWithValue }) => {
+    if (!branchId) return rejectWithValue("Please select a branch first.");
+    if (!categoryId) return rejectWithValue("Category is required.");
     try {
-      const res = await axios.put(
-        `${baseUrl}/menus/${menuId}/items/${itemId}`,
-        data,
+      const res = await api.get("/menus/items", {
+        params: { branchId, categoryId },
+      });
+      return (
+        unwrapList<any>(res.data, "items")
+          .map(normalizeItem)
+          // Safety net: never show another category's items, even if the
+          // server ignores the categoryId filter.
+          .filter((i) => i.categoryId === categoryId)
       );
-
-      const returnedItem = res.data as Partial<MenuItem>;
-      return {
-        menuId,
-        itemId,
-        updatedItem: {
-          ...data,
-          ...returnedItem,
-        },
-      };
-    } catch (error: any) {
-      return rejectWithValue(
-        getApiErrorMessage(error, "Failed to update menu item"),
-      );
+    } catch (err) {
+      return rejectWithValue(errorMessage(err, "Failed to load items"));
     }
   },
 );
 
-export const deleteMenuItem = createAsyncThunk<
-  { menuId: string; updatedMenu: Menu },
-  { menuId: string; itemId: string },
-  { rejectValue: string }
->("menu/deleteMenuItem", async ({ menuId, itemId }, { rejectWithValue }) => {
-  try {
-    const res = await axios.delete(
-      `${baseUrl}/menus/${menuId}/items/${itemId}`,
-    );
-    const apiMenu = (res.data?.menu ?? res.data) as ApiMenu;
-    return {
-      menuId,
-      updatedMenu: normalizeMenu(apiMenu),
-    };
-  } catch (error: any) {
-    return rejectWithValue(
-      getApiErrorMessage(error, "Failed to delete menu item"),
-    );
-  }
-});
-
-export const addRatingToItem = createAsyncThunk<
-  { menuId: string; itemId: string; value: number; averageRating?: number },
-  { menuId: string; itemId: string; value: number; comment?: string },
-  { rejectValue: string }
->(
-  "menu/addRatingToItem",
-  async ({ menuId, itemId, value, comment }, { rejectWithValue }) => {
-    try {
-      const res = await axios.post(
-        `${baseUrl}/menus/${menuId}/items/${itemId}/ratings`,
-        {
-          value,
-          comment,
-        },
-      );
-
-      return {
-        menuId,
-        itemId,
-        value,
-        averageRating: res.data?.averageRating,
-      };
-    } catch (error: any) {
-      return rejectWithValue(getApiErrorMessage(error, "Failed to add rating"));
-    }
-  },
-);
+/* ────────────────────────────────────────────────────────────────
+ * Slice
+ * ──────────────────────────────────────────────────────────────── */
 
 const menuSlice = createSlice({
   name: "menu",
   initialState,
   reducers: {
-    clearSelectedMenu: (state) => {
-      state.selectedMenu = null;
+    clearMenuErrors(state) {
+      state.categoriesError = null;
+      state.itemsError = null;
     },
-    setSelectedMenu: (state, action: PayloadAction<Menu | null>) => {
-      state.selectedMenu = action.payload;
-    },
-    upsertMenu: (state, action: PayloadAction<Menu>) => {
-      const index = state.menus.findIndex(
-        (menu) => menu._id === action.payload._id,
-      );
-
-      if (index >= 0) {
-        state.menus[index] = action.payload;
-      } else {
-        state.menus.unshift(action.payload);
-      }
-
-      if (state.selectedMenu?._id === action.payload._id) {
-        state.selectedMenu = action.payload;
-      }
+    /** Drop cached items (e.g. when the user switches branch). */
+    resetMenuItems(state) {
+      state.items = [];
+      state.itemsBranchId = null;
+      state.itemsStatus = "idle";
+      state.itemsError = null;
+      state.categoryItems = {};
     },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(createMenu.pending, (state) => {
-        state.loading = true;
-        state.error = null;
+      /* ── categories ───────────────────────────────────────── */
+      .addCase(fetchCategories.pending, (state) => {
+        state.categoriesStatus = "loading";
+        state.categoriesError = null;
       })
-      .addCase(createMenu.fulfilled, (state, action) => {
-        state.loading = false;
-        state.menus.unshift(action.payload);
+      .addCase(fetchCategories.fulfilled, (state, action) => {
+        state.categoriesStatus = "succeeded";
+        state.categories = action.payload;
       })
-      .addCase(createMenu.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to create menu";
-      })
-
-      .addCase(fetchMenus.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(fetchMenus.fulfilled, (state, action: PayloadAction<Menu[]>) => {
-        state.loading = false;
-        state.menus = action.payload;
-      })
-      .addCase(fetchMenus.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to fetch menus";
+      .addCase(fetchCategories.rejected, (state, action) => {
+        state.categoriesStatus = "failed";
+        state.categoriesError = action.payload ?? "Failed to load categories";
       })
 
-      .addCase(getMenusByRestaurant.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(
-        getMenusByRestaurant.fulfilled,
-        (state, action: PayloadAction<Menu[]>) => {
-          state.loading = false;
-          state.menus = action.payload;
-        },
-      )
-      .addCase(getMenusByRestaurant.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to fetch menus";
-      })
-
-      .addCase(getMenuById.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(getMenuById.fulfilled, (state, action: PayloadAction<Menu>) => {
-        state.loading = false;
-        state.selectedMenu = action.payload;
-      })
-      .addCase(getMenuById.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to fetch menu";
-      })
-
-      .addCase(updateMenu.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(updateMenu.fulfilled, (state, action: PayloadAction<Menu>) => {
-        state.loading = false;
-        state.menus = replaceMenuInList(state.menus, action.payload);
-
-        if (state.selectedMenu?._id === action.payload._id) {
-          state.selectedMenu = action.payload;
+      /* ── items ────────────────────────────────────────────── */
+      .addCase(fetchMenuItems.pending, (state, action) => {
+        const branchId = action.meta.arg.branchId;
+        state.itemsStatus = "loading";
+        state.itemsError = null;
+        // Different branch → old items have the wrong prices/availability.
+        if (state.itemsBranchId !== branchId) {
+          state.items = [];
+          state.itemsBranchId = branchId;
         }
       })
-      .addCase(updateMenu.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to update menu";
+      .addCase(fetchMenuItems.fulfilled, (state, action) => {
+        // Ignore a late response for a branch the user has since left.
+        if (action.meta.arg.branchId !== state.itemsBranchId) return;
+        state.itemsStatus = "succeeded";
+        state.items = action.payload;
+      })
+      .addCase(fetchMenuItems.rejected, (state, action) => {
+        if (action.meta.arg.branchId !== state.itemsBranchId) return;
+        state.itemsStatus = "failed";
+        state.itemsError = action.payload ?? "Failed to load menu items";
       })
 
-      .addCase(deleteMenu.pending, (state) => {
-        state.loading = true;
-        state.error = null;
+      /* ── items of one category ────────────────────────────── */
+      .addCase(fetchCategoryItems.pending, (state, action) => {
+        const { branchId, categoryId } = action.meta.arg;
+        const key = categoryItemsKey(branchId, categoryId);
+        const prev = state.categoryItems[key];
+        state.categoryItems[key] = {
+          items: prev?.items ?? [], // keep showing cached items while refreshing
+          status: "loading",
+          error: null,
+        };
       })
-      .addCase(deleteMenu.fulfilled, (state, action: PayloadAction<string>) => {
-        state.loading = false;
-        state.menus = removeMenuFromList(state.menus, action.payload);
-
-        if (state.selectedMenu?._id === action.payload) {
-          state.selectedMenu = null;
-        }
+      .addCase(fetchCategoryItems.fulfilled, (state, action) => {
+        const { branchId, categoryId } = action.meta.arg;
+        state.categoryItems[categoryItemsKey(branchId, categoryId)] = {
+          items: action.payload,
+          status: "succeeded",
+          error: null,
+        };
       })
-      .addCase(deleteMenu.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload ?? "Failed to delete menu";
-      })
-
-      .addCase(updateMenuItem.fulfilled, (state, action) => {
-        const { menuId, itemId, updatedItem } = action.payload;
-
-        state.menus = state.menus.map((menu) =>
-          menu._id === menuId
-            ? updateMenuItemInMenu(menu, itemId, updatedItem)
-            : menu,
-        );
-
-        if (state.selectedMenu?._id === menuId) {
-          state.selectedMenu = updateMenuItemInMenu(
-            state.selectedMenu,
-            itemId,
-            updatedItem,
-          );
-        }
-      })
-
-      .addCase(deleteMenuItem.fulfilled, (state, action) => {
-        const { menuId, updatedMenu } = action.payload;
-
-        state.menus = state.menus.map((menu) =>
-          menu._id === menuId ? updatedMenu : menu,
-        );
-
-        if (state.selectedMenu?._id === menuId) {
-          state.selectedMenu = updatedMenu;
-        }
-      })
-
-      .addCase(addRatingToItem.fulfilled, (state, action) => {
-        const { menuId, itemId, value, averageRating } = action.payload;
-
-        state.menus = state.menus.map((menu) =>
-          menu._id === menuId
-            ? updateMenuItemInMenu(menu, itemId, {
-                rating: value,
-                averageRating: averageRating ?? value,
-              })
-            : menu,
-        );
-
-        if (state.selectedMenu?._id === menuId) {
-          state.selectedMenu = updateMenuItemInMenu(
-            state.selectedMenu,
-            itemId,
-            {
-              rating: value,
-              averageRating: averageRating ?? value,
-            },
-          );
-        }
+      .addCase(fetchCategoryItems.rejected, (state, action) => {
+        const { branchId, categoryId } = action.meta.arg;
+        const key = categoryItemsKey(branchId, categoryId);
+        state.categoryItems[key] = {
+          items: state.categoryItems[key]?.items ?? [],
+          status: "failed",
+          error: action.payload ?? "Failed to load items",
+        };
       });
   },
 });
 
-export const { clearSelectedMenu, setSelectedMenu, upsertMenu } =
-  menuSlice.actions;
+export const { clearMenuErrors, resetMenuItems } = menuSlice.actions;
+
+/* ────────────────────────────────────────────────────────────────
+ * Selectors
+ * ──────────────────────────────────────────────────────────────── */
+
+type S = { menu: MenuState };
+
+export const selectCategories = (s: S) => s.menu.categories;
+export const selectMenuItems = (s: S) => s.menu.items;
+export const selectMenuItemsBranchId = (s: S) => s.menu.itemsBranchId;
+
+export const selectCategoriesLoading = (s: S) =>
+  s.menu.categoriesStatus === "loading";
+export const selectItemsLoading = (s: S) => s.menu.itemsStatus === "loading";
+
+export const selectItemById = (s: S, itemId: string) =>
+  s.menu.items.find((i) => i._id === itemId);
+
+export const selectCategoryById = (s: S, categoryId: string) =>
+  s.menu.categories.find((c) => c._id === categoryId);
+
+/** Pass `null` for "All". Memoised so useSelector doesn't re-render needlessly. */
+export const selectItemsByCategory = createSelector(
+  [selectMenuItems, (_: S, categoryId: string | null) => categoryId],
+  (items, categoryId) =>
+    categoryId ? items.filter((i) => i.categoryId === categoryId) : items,
+);
+
+/** Items/status for one category at one branch (undefined until requested). */
+export const selectCategoryItemsEntry = (
+  s: S,
+  branchId: string,
+  categoryId: string,
+) => s.menu.categoryItems[categoryItemsKey(branchId, categoryId)];
 
 export default menuSlice.reducer;

@@ -1,36 +1,24 @@
-import { ImageSourcePropType } from "react-native";
-
-export type Category = {
-  id: string;
-  name: string;
-  icon?: string; // Ionicons name
-};
-
-export type MenuItem = {
-  id: string;
-  name: string;
-  image: ImageSourcePropType;
-  restaurant: string;
-  categoryId: string;
-  price: number;
-  rating: number;
-  reviews?: string;
-  prepTime: number; // minutes
-};
+export type {
+  MenuCategory as Category,
+  MenuItem,
+} from "@/store/slices/menuSlice";
 
 export type SortOption =
   "popular" | "rating" | "price_asc" | "price_desc" | "fastest";
+
 export type PriceRangeKey =
   "any" | "under20" | "20to50" | "50to100" | "above100";
 
 export type FilterState = {
   query: string;
+  /** The category's `_id` from the slice, or null for "All". */
   categoryId: string | null;
   priceRange: PriceRangeKey;
   sort: SortOption;
   minRating: number; // 0 = any
 };
 
+/** Ranges are in major units (GHS). applyFilters converts priceMinor / 100 before comparing. */
 export const PRICE_RANGES: Record<
   PriceRangeKey,
   { label: string; min: number; max: number }

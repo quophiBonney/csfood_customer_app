@@ -1,8 +1,8 @@
 //home screen
 import Categories from "@/components/Categories";
+import ActualCategories from "@/components/categories/ActualCategories";
 import HomeBanner from "@/components/homeBanner";
 import HomeHeader from "@/components/homeHeader";
-import TopPicks from "@/components/TopPicks";
 import { COLORS } from "@/constants/colors";
 import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -28,9 +28,11 @@ export default function HomeScreen() {
           onSeeAllPress={() => router.push("/(screens)/categories")}
           // onCategoryPress={(cat) => router.push(`/(screens)/categories/${cat.id}`)}
         />
-        <TopPicks />
-        <TopPicks />
-        <TopPicks />
+        <ActualCategories categoryName="Pizza" />
+        <ActualCategories categoryName="Shawarma" />
+        <ActualCategories categoryName="Banku" />
+        <ActualCategories categoryName="Fried Rice" />
+        <ActualCategories categoryName="Chop Bar" />
       </ScrollView>
     </View>
   );
@@ -45,7 +47,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    gap: 20, // spacing between banner, categories and top picks
+    gap: 20, // spacing between banner, categories and the category sections
     paddingTop: 8,
     paddingBottom: 120, // keeps the last section clear of the bottom tab bar
   },

@@ -8,117 +8,72 @@ import {
   SearchBar,
   activeFilterCount,
   applyFilters,
-  type Category,
   type FilterState,
-  type MenuItem,
 } from "@/components/explore";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { selectSelectedBranch } from "@/store/slices/branchSlice";
+import {
+  fetchMenuItems,
+  selectCategories,
+  selectMenuItems,
+  selectMenuItemsBranchId,
+} from "@/store/slices/menuSlice";
 import { Ionicons } from "@expo/vector-icons";
 import type BottomSheet from "@gorhom/bottom-sheet";
 import { useRouter } from "expo-router";
-import { useMemo, useRef, useState } from "react";
-import { FlatList, StyleSheet, TouchableOpacity, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-// Mock data — replace with Redux/API
-const CATEGORIES: Category[] = [
-  { id: "burgers", name: "Burgers", icon: "fast-food" },
-  { id: "pizza", name: "Pizza", icon: "pizza" },
-  { id: "sushi", name: "Sushi", icon: "fish" },
-  { id: "healthy", name: "Healthy", icon: "leaf" },
-  { id: "drinks", name: "Drinks", icon: "cafe" },
-];
-
-const ITEMS: MenuItem[] = [
-  {
-    id: "1",
-    name: "Cheeseburger",
-    image: {
-      uri: "https://images.pexels.com/photos/1639557/pexels-photo-1639557.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Burger Haven",
-    categoryId: "burgers",
-    price: 45.5,
-    rating: 4.8,
-    prepTime: 31,
-  },
-  {
-    id: "2",
-    name: "BBQ Bacon",
-    image: {
-      uri: "https://images.pexels.com/photos/2983101/pexels-photo-2983101.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Burger Haven",
-    categoryId: "burgers",
-    price: 55.0,
-    rating: 4.7,
-    prepTime: 27,
-  },
-  {
-    id: "3",
-    name: "Margherita",
-    image: {
-      uri: "https://images.pexels.com/photos/825661/pexels-photo-825661.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Pizza Roma",
-    categoryId: "pizza",
-    price: 65.0,
-    rating: 4.6,
-    prepTime: 35,
-  },
-  {
-    id: "4",
-    name: "Salmon Nigiri",
-    image: {
-      uri: "https://images.pexels.com/photos/2098085/pexels-photo-2098085.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Sushi Zen",
-    categoryId: "sushi",
-    price: 120.0,
-    rating: 4.9,
-    prepTime: 40,
-  },
-  {
-    id: "5",
-    name: "Caesar Salad",
-    image: {
-      uri: "https://images.pexels.com/photos/1059905/pexels-photo-1059905.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Green Bowl",
-    categoryId: "healthy",
-    price: 32.0,
-    rating: 4.4,
-    prepTime: 18,
-  },
-  {
-    id: "6",
-    name: "Iced Latte",
-    image: {
-      uri: "https://images.pexels.com/photos/1193335/pexels-photo-1193335.jpeg?auto=compress&cs=tinysrgb&w=400",
-    },
-    restaurant: "Brew Co.",
-    categoryId: "drinks",
-    price: 18.0,
-    rating: 4.5,
-    prepTime: 8,
-  },
-];
 
 export default function ExploreScreen() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<BottomSheet | null>(null);
 
+  /* Real data from the menu slice */
+  const branchId = useAppSelector(selectSelectedBranch)?._id ?? "";
+  const items = useAppSelector(selectMenuItems);
+  const itemsBranchId = useAppSelector(selectMenuItemsBranchId);
+  const itemsStatus = useAppSelector((s) => s.menu.itemsStatus);
+  const itemsError = useAppSelector((s) => s.menu.itemsError);
+  const categories = useAppSelector(selectCategories);
+
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
 
-  const filtered = useMemo(() => applyFilters(ITEMS, filters), [filters]);
+  // Load the items for the selected branch (re-fetches when the branch changes).
+  useEffect(() => {
+    if (branchId && itemsBranchId !== branchId) {
+      dispatch(fetchMenuItems({ branchId }));
+    }
+  }, [dispatch, branchId, itemsBranchId]);
+
+  const filtered = useMemo(
+    () => applyFilters(items, filters),
+    [items, filters],
+  );
   const filterCount = activeFilterCount(filters);
+
+  const isLoading =
+    (!branchId || itemsStatus === "idle" || itemsStatus === "loading") &&
+    items.length === 0;
 
   const openSheet = () => sheetRef.current?.snapToIndex(0);
 
   const resetAll = () =>
     setFilters({ ...DEFAULT_FILTERS, query: filters.query });
+
+  const retry = () => {
+    if (branchId) dispatch(fetchMenuItems({ branchId }));
+  };
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
@@ -146,10 +101,9 @@ export default function ExploreScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Category chips */}
+      {/* Category chips (loads the real categories itself) */}
       <View style={{ marginTop: 10 }}>
         <CategoryChips
-          categories={CATEGORIES}
           selectedId={filters.categoryId}
           onSelect={(categoryId) => setFilters((f) => ({ ...f, categoryId }))}
         />
@@ -158,7 +112,7 @@ export default function ExploreScreen() {
       {/* Applied filters */}
       <ActiveFilters
         filters={filters}
-        categories={CATEGORIES}
+        categories={categories}
         onChange={setFilters}
       />
 
@@ -170,12 +124,31 @@ export default function ExploreScreen() {
       </View>
 
       {/* Grid */}
-      {filtered.length === 0 ? (
+      {isLoading ? (
+        <View style={styles.stateWrap}>
+          <ActivityIndicator color={COLORS.primary} />
+        </View>
+      ) : itemsStatus === "failed" && items.length === 0 ? (
+        <View style={styles.stateWrap}>
+          <AppText size="label" style={{ color: COLORS.textMuted }}>
+            {itemsError ?? "Couldn't load the menu."}
+          </AppText>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={retry}
+            style={styles.retryBtn}
+          >
+            <AppText size="label" style={{ color: COLORS.text }}>
+              Try again
+            </AppText>
+          </TouchableOpacity>
+        </View>
+      ) : filtered.length === 0 ? (
         <ExploreEmptyState onReset={resetAll} query={filters.query} />
       ) : (
         <FlatList
           data={filtered}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item._id}
           numColumns={2}
           columnWrapperStyle={styles.column}
           contentContainerStyle={[
@@ -188,8 +161,8 @@ export default function ExploreScreen() {
               item={item}
               onPress={() =>
                 router.push({
-                  pathname: "/(screens)/details",
-                  params: { id: item.id },
+                  pathname: "/(screens)/menu-item-details",
+                  params: { id: item._id, categoryId: item.categoryId },
                 })
               }
             />
@@ -241,6 +214,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 4,
+  },
+
+  stateWrap: { paddingVertical: 40, alignItems: "center", gap: 10 },
+  retryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#E6E8F0",
   },
 
   listContent: {

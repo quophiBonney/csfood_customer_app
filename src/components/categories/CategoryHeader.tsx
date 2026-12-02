@@ -9,7 +9,6 @@ import {
   ViewStyle,
 } from "react-native";
 
-// Darkens top (for back/heart buttons) and bottom (for sheet seam)
 const DEFAULT_GRADIENT = [
   "rgba(0,0,0,0.40)",
   "rgba(0,0,0,0)",

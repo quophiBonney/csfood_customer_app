@@ -1,9 +1,9 @@
 // services/api.ts
-import type { AxiosError, AxiosRequestConfig } from "axios";
+import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
 
-export const baseUrl = "https://csfood.vercel.app/api/v1";
+export const baseUrl = "https://csrestaurantbackend.hostless.app/api/v1";
 
 export const api = axios.create({
   baseURL: baseUrl,
@@ -42,20 +42,25 @@ api.interceptors.request.use(async (config) => {
 });
 
 /* -------------------------------------------------------------------------- */
-/*                            Response interceptor                            */
+/*                               Token refresh                                */
 /* -------------------------------------------------------------------------- */
 
-let isRefreshing = false;
+/**
+ * Auth endpoints where a 401 means "bad credentials / bad code / bad token",
+ * not "access token expired". Never try to refresh for these.
+ */
+const NO_REFRESH_PATHS = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/verify-otp",
+  "/auth/resend-otp",
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/reset-password",
+];
 
-let pending: Array<{
-  resolve: (token: string) => void;
-  reject: (err: unknown) => void;
-}> = [];
-
-const flush = (err: unknown, token?: string) => {
-  pending.forEach((p) => (err ? p.reject(err) : p.resolve(token!)));
-  pending = [];
-};
+const shouldSkipRefresh = (url?: string) =>
+  !!url && NO_REFRESH_PATHS.some((p) => url.includes(p));
 
 /** Registered by the auth slice so the interceptor can sign the user out. */
 let onRefreshFailed: (() => void) | null = null;
@@ -64,66 +69,103 @@ export const registerRefreshFailureHandler = (fn: () => void) => {
   onRefreshFailed = fn;
 };
 
+class NoRefreshTokenError extends Error {
+  code = "NO_REFRESH_TOKEN";
+  constructor() {
+    super("No refresh token available");
+  }
+}
+
+/**
+ * The backend ROTATES refresh tokens: every /auth/refresh call revokes the
+ * token you sent and returns a new one. Re-using a revoked token makes the
+ * backend revoke ALL of the user's sessions. So:
+ *   1. only one refresh may be in flight at a time (shared promise), and
+ *   2. the new refresh token MUST be saved every time.
+ *
+ * Export this so anything else that needs a refresh (e.g. the slice's
+ * refreshSession thunk) goes through the same single-flight path.
+ */
+let refreshPromise: Promise<string> | null = null;
+
+export const refreshAccessToken = (): Promise<string> => {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = await tokenStore.getRefresh();
+      if (!refreshToken) throw new NoRefreshTokenError();
+
+      // Raw axios on purpose — `api` would re-enter the interceptors.
+      const res = await axios.post(
+        `${baseUrl}/auth/refresh`,
+        { refreshToken },
+        { timeout: 15000 },
+      );
+
+      // Backend may wrap the payload as { data: {...} }.
+      const p = res.data?.data ?? res.data;
+      if (!p?.accessToken || !p?.refreshToken) {
+        throw new Error("Refresh response is missing tokens");
+      }
+
+      await tokenStore.set(p.accessToken, p.refreshToken);
+      return p.accessToken as string;
+    })().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
+/** Only a definitive rejection should sign the user out — not a network blip. */
+const isAuthRejection = (err: unknown) => {
+  if (err instanceof NoRefreshTokenError) return true;
+  const status = (err as AxiosError)?.response?.status;
+  return status === 401 || status === 403;
+};
+
 api.interceptors.response.use(
   (res) => res,
   async (error: AxiosError) => {
-    const original = error.config as AxiosRequestConfig & { _retry?: boolean };
+    console.log("[api error]", {
+      url: `${error.config?.baseURL}${error.config?.url}`,
+      code: error.code,
+      message: error.message,
+      status: error.response?.status,
+    });
+    const original = error.config as
+      (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
     const status = error.response?.status;
 
-    // Only attempt refresh for 401s, once per request, and never for the
-    // refresh endpoint itself (that would loop forever).
-    const isRefreshCall = original?.url?.includes("/auth/refresh");
-
-    if (status !== 401 || original._retry || isRefreshCall) {
+    if (
+      !original ||
+      status !== 401 ||
+      original._retry ||
+      shouldSkipRefresh(original.url)
+    ) {
       return Promise.reject(error);
     }
 
-    // A refresh is already in flight — queue this request behind it.
-    if (isRefreshing) {
-      return new Promise((resolve, reject) => {
-        pending.push({
-          resolve: (token) => {
-            original.headers = {
-              ...original.headers,
-              Authorization: `Bearer ${token}`,
-            };
-            resolve(api(original));
-          },
-          reject,
-        });
-      });
+    original._retry = true;
+    const sent = String((original.headers as any)?.Authorization ?? "").replace(
+      /^Bearer\s+/i,
+      "",
+    );
+    const current = await tokenStore.getAccess();
+    if (current && sent && current !== sent) {
+      original.headers.Authorization = `Bearer ${current}`;
+      return api(original);
     }
 
-    original._retry = true;
-    isRefreshing = true;
-
     try {
-      const refreshToken = await tokenStore.getRefresh();
-      if (!refreshToken) throw new Error("No refresh token");
-
-      // Raw axios here on purpose — using `api` would re-trigger this
-      // interceptor and cause an infinite loop.
-      const { data } = await axios.post(`${baseUrl}/auth/refresh`, {
-        refreshToken,
-      });
-
-      // If you later add refresh-token rotation on the server, also store
-      // data.refreshToken via tokenStore.set(...).
-      await tokenStore.setAccess(data.accessToken);
-      flush(null, data.accessToken);
-
-      original.headers = {
-        ...original.headers,
-        Authorization: `Bearer ${data.accessToken}`,
-      };
+      const newAccess = await refreshAccessToken();
+      original.headers.Authorization = `Bearer ${newAccess}`;
       return api(original);
     } catch (refreshErr) {
-      flush(refreshErr);
-      await tokenStore.clear();
-      onRefreshFailed?.();
+      if (isAuthRejection(refreshErr)) {
+        await tokenStore.clear();
+        onRefreshFailed?.();
+      }
       return Promise.reject(refreshErr);
-    } finally {
-      isRefreshing = false;
     }
   },
 );

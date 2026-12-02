@@ -1,44 +1,87 @@
-// app/(screens)/menu-item-details.tsx
 import DetailHeader from "@/components/menuItem/DetailHeader";
 import DetailSheet from "@/components/menuItem/DetailSheet";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { selectSelectedBranch } from "@/store/slices/branchSlice";
+import {
+  fetchCategoryItems,
+  formatPrice,
+  selectCategoryItemsEntry,
+} from "@/store/slices/menuSlice";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// In production this comes from your store/API by `id`.
-const HERO = {
-  uri: "https://images.pexels.com/photos/1639557/pexels-photo-1639557.jpeg?auto=compress&cs=tinysrgb&w=1000",
+const PLACEHOLDER = {
+  uri: "https://via.placeholder.com/600/E6E8F0/9CA3AF?text=%20",
 };
 
-const BASE_PRICE = 45.5;
 const MIN_QTY = 1;
 const MAX_QTY = 99;
 
-type Extra = { id: string; label: string; price: number };
+type Extra = { id: string; label: string; priceMinor: number };
 
-const EXTRAS: Extra[] = [
-  { id: "cheese", label: "Extra cheese", price: 3.0 },
-  { id: "bacon", label: "Bacon strips", price: 5.0 },
-  { id: "jalapeno", label: "Jalapeños", price: 2.0 },
-];
+/** Turns the item's modifiers into selectable extras (defensive about field names). */
+function toExtras(modifiers: unknown[] | undefined): Extra[] {
+  return (modifiers ?? []).map((m, i) => {
+    const r = m as Record<string, any>;
+    return {
+      id: String(r._id ?? r.id ?? i),
+      label: String(r.name ?? r.label ?? "Option"),
+      priceMinor: Number(r.priceMinor ?? r.priceDeltaMinor ?? 0),
+    };
+  });
+}
 
 export default function MenuItemDetails() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { height } = useWindowDimensions();
+  const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
   const heroHeight = 150;
+
+  const { id, categoryId } = useLocalSearchParams<{
+    id: string;
+    categoryId?: string;
+  }>();
+
+  const branchId = useAppSelector(selectSelectedBranch)?._id ?? "";
+  const entry = useAppSelector((s) =>
+    categoryId && branchId
+      ? selectCategoryItemsEntry(s, branchId, categoryId)
+      : undefined,
+  );
+
+  // Normally already cached by ActualCategories; fetch if opened directly.
+  useEffect(() => {
+    if (categoryId && branchId && !entry) {
+      dispatch(fetchCategoryItems({ branchId, categoryId }));
+    }
+  }, [dispatch, categoryId, branchId, entry]);
+
+  const item = useMemo(
+    () => entry?.items.find((i) => i._id === id),
+    [entry, id],
+  );
+  const extra = (item ?? {}) as {
+    rating?: number;
+    reviews?: string;
+    prepTime?: number;
+  };
+  const rating = extra.rating ?? 4.8;
+  const reviews = extra.reviews ?? "5,000+";
+  const prepTime = extra.prepTime;
+  const prepLabel = prepTime ? `${prepTime}-${prepTime + 15}` : "30-46";
+  const extras = useMemo(() => toExtras(item?.modifiers), [item]);
 
   const [quantity, setQuantity] = useState(1);
   const [selectedExtras, setSelectedExtras] = useState<Set<string>>(
@@ -59,25 +102,76 @@ export default function MenuItemDetails() {
   const toggleExtra = (extraId: string) => {
     setSelectedExtras((prev) => {
       const next = new Set(prev);
-      if (next.has(extraId)) {
-        next.delete(extraId);
-      } else {
-        next.add(extraId);
-      }
+      if (next.has(extraId)) next.delete(extraId);
+      else next.add(extraId);
       return next;
     });
   };
 
-  const extrasTotal = useMemo(
+  const extrasTotalMinor = useMemo(
     () =>
-      EXTRAS.filter((e) => selectedExtras.has(e.id)).reduce(
-        (sum, e) => sum + e.price,
-        0,
-      ),
-    [selectedExtras],
+      extras
+        .filter((e) => selectedExtras.has(e.id))
+        .reduce((sum, e) => sum + e.priceMinor, 0),
+    [extras, selectedExtras],
   );
 
-  const totalPrice = (BASE_PRICE + extrasTotal) * quantity;
+  const totalMinor = ((item?.priceMinor ?? 0) + extrasTotalMinor) * quantity;
+
+  const topBar = (
+    <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <TouchableOpacity
+        style={styles.circleBtn}
+        onPress={() => router.back()}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <Ionicons name="chevron-back" size={22} color="#fff" />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.circleBtn}
+        onPress={() => {}}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Favorite"
+      >
+        <Ionicons name="heart-outline" size={22} color="#fff" />
+      </TouchableOpacity>
+    </View>
+  );
+
+  /* Loading / not found */
+  if (!item) {
+    const failed = entry?.status === "failed" || (entry && !item);
+    return (
+      <View style={styles.screen}>
+        <StatusBar style="dark" />
+        <View style={[styles.stateWrap, { paddingTop: insets.top + 60 }]}>
+          {failed ? (
+            <>
+              <AppText size="label" style={{ color: COLORS.textMuted }}>
+                We couldn't find this item.
+              </AppText>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => router.back()}
+                style={styles.backLink}
+              >
+                <AppText size="label" style={{ color: COLORS.text }}>
+                  Go back
+                </AppText>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <ActivityIndicator color={COLORS.primary} />
+          )}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
@@ -87,60 +181,47 @@ export default function MenuItemDetails() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <DetailHeader image={HERO} height={heroHeight}>
-          <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-            <TouchableOpacity
-              style={styles.circleBtn}
-              onPress={() => router.back()}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Ionicons name="arrow-back" size={22} color="#fff" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.circleBtn}
-              onPress={() => {}}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Favorite"
-            >
-              <Ionicons name="heart-outline" size={22} color="#fff" />
-            </TouchableOpacity>
-          </View>
+        <DetailHeader
+          image={item.imageUrl ? { uri: item.imageUrl } : PLACEHOLDER}
+          height={heroHeight}
+        >
+          {topBar}
         </DetailHeader>
 
         <DetailSheet>
-          <AppText size="header2" className="text-center">
-            Cheeseburger
+          <AppText size="header" className="text-center">
+            {item.name}
           </AppText>
 
           <View className="flex flex-row justify-between items-center mt-4">
             <View className="items-center">
               <AppText size="bonney" className="mb-1">
                 <Ionicons name="star-sharp" size={14} />
-                4.8
+                {rating.toFixed(1)}
               </AppText>
               <AppText size="label" style={{ color: COLORS.textMuted }}>
-                (5,000+)
+                ({reviews})
               </AppText>
             </View>
+
             <View className="border border-gray-300 h-full" />
+
             <View className="items-center">
               <AppText size="bonney" className="mb-1">
                 <Ionicons name="bicycle-sharp" size={14} />
-                GHS 40
+                {formatPrice(item.priceMinor)}
               </AppText>
               <AppText size="label" style={{ color: COLORS.textMuted }}>
                 50
               </AppText>
             </View>
+
             <View className="border border-gray-300 h-full" />
+
             <View className="items-center">
               <AppText size="bonney" className="mb-1">
                 <Ionicons name="watch" size={14} />
-                30-46
+                {prepLabel}
               </AppText>
               <AppText size="label" style={{ color: COLORS.textMuted }}>
                 mins
@@ -148,40 +229,47 @@ export default function MenuItemDetails() {
             </View>
           </View>
 
-          <AppText size="body" style={styles.description}>
-            Juicy beef patty, melted cheddar, crisp lettuce, tomato, pickles and
-            our signature secret sauce on a toasted brioche bun.
-          </AppText>
+          {item.description ? (
+            <AppText size="body" style={styles.description}>
+              {item.description}
+            </AppText>
+          ) : null}
 
-          <View style={styles.divider} />
+          {extras.length > 0 && (
+            <>
+              <View style={styles.divider} />
 
-          <AppText size="title" style={styles.sectionTitle}>
-            Customize your meal
-          </AppText>
+              <AppText size="title" style={styles.sectionTitle}>
+                Customize your meal
+              </AppText>
 
-          {EXTRAS.map((opt) => {
-            const selected = selectedExtras.has(opt.id);
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                style={styles.optionRow}
-                activeOpacity={0.7}
-                onPress={() => toggleExtra(opt.id)}
-              >
-                <View style={styles.optionLeft}>
-                  <Ionicons
-                    name={selected ? "checkbox" : "square-outline"}
-                    size={20}
-                    color={selected ? COLORS.primary : "#9CA3AF"}
-                  />
-                  <AppText size="body">{opt.label}</AppText>
-                </View>
-                <AppText size="label" style={{ color: COLORS.primary }}>
-                  + GHS {opt.price.toFixed(2)}
-                </AppText>
-              </TouchableOpacity>
-            );
-          })}
+              {extras.map((opt) => {
+                const selected = selectedExtras.has(opt.id);
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={styles.optionRow}
+                    activeOpacity={0.7}
+                    onPress={() => toggleExtra(opt.id)}
+                  >
+                    <View style={styles.optionLeft}>
+                      <Ionicons
+                        name={selected ? "checkbox" : "square-outline"}
+                        size={20}
+                        color={selected ? COLORS.primary : "#9CA3AF"}
+                      />
+                      <AppText size="body">{opt.label}</AppText>
+                    </View>
+                    {opt.priceMinor > 0 && (
+                      <AppText size="label" style={{ color: COLORS.primary }}>
+                        + {formatPrice(opt.priceMinor)}
+                      </AppText>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </>
+          )}
         </DetailSheet>
       </ScrollView>
 
@@ -236,14 +324,14 @@ export default function MenuItemDetails() {
           style={styles.cta}
           activeOpacity={0.85}
           onPress={() => {
-            /* dispatch add-to-cart */
+            /* dispatch add-to-cart with item._id, quantity, [...selectedExtras] */
           }}
         >
           <AppText size="bonney" className="text-white pt-2">
             Add
           </AppText>
           <AppText size="bonney" className="text-white">
-            GHS{totalPrice.toFixed(2)}
+            {formatPrice(totalMinor)}
           </AppText>
         </TouchableOpacity>
       </View>
@@ -255,6 +343,14 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff" },
   scroll: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: 120 }, // leave room for sticky footer
+
+  stateWrap: { alignItems: "center", gap: 12 },
+  backLink: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#E6E8F0",
+  },
 
   topBar: {
     position: "absolute",
@@ -274,21 +370,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
-  restaurant: { color: COLORS.textMuted },
-  name: { color: COLORS.text, marginTop: 4 },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 10,
-  },
-  dot: {
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: "#D1D5DB",
-    marginHorizontal: 4,
-  },
   description: {
     color: COLORS.text,
     marginTop: 16,

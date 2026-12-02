@@ -1,9 +1,13 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { formatPrice, type MenuItem } from "@/store/slices/menuSlice";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
-import type { MenuItem } from "./types";
+
+const PLACEHOLDER = {
+  uri: "https://via.placeholder.com/300/E6E8F0/9CA3AF?text=%20",
+};
 
 type Props = {
   item: MenuItem;
@@ -13,6 +17,9 @@ type Props = {
 
 export default function MenuCard({ item, onPress, onFavoriteToggle }: Props) {
   const [isFav, setIsFav] = useState(false);
+
+  // The slice's MenuItem has no rating yet; the pill shows only if the backend sends one.
+  const rating = (item as unknown as { rating?: number }).rating;
 
   const toggleFav = () => {
     const next = !isFav;
@@ -26,10 +33,14 @@ export default function MenuCard({ item, onPress, onFavoriteToggle }: Props) {
       activeOpacity={0.9}
       style={styles.card}
       accessibilityRole="button"
-      accessibilityLabel={`${item.name} from ${item.restaurant}, GHS ${item.price.toFixed(2)}`}
+      accessibilityLabel={`${item.name}, ${formatPrice(item.priceMinor)}`}
     >
       <View style={styles.imageWrap}>
-        <Image source={item.image} resizeMode="cover" style={styles.image} />
+        <Image
+          source={item.imageUrl ? { uri: item.imageUrl } : PLACEHOLDER}
+          resizeMode="cover"
+          style={styles.image}
+        />
 
         <TouchableOpacity
           onPress={toggleFav}
@@ -44,29 +55,33 @@ export default function MenuCard({ item, onPress, onFavoriteToggle }: Props) {
           />
         </TouchableOpacity>
 
-        <View style={styles.ratingPill}>
-          <Ionicons name="star" size={12} color={COLORS.yellow} />
-          <AppText size="caption2" style={{ color: COLORS.text }}>
-            {item.rating.toFixed(1)}
-          </AppText>
-        </View>
+        {typeof rating === "number" && (
+          <View style={styles.ratingPill}>
+            <Ionicons name="star" size={12} color={COLORS.yellow} />
+            <AppText size="caption2" style={{ color: COLORS.text }}>
+              {rating.toFixed(1)}
+            </AppText>
+          </View>
+        )}
       </View>
 
       <View style={styles.body}>
         <AppText size="bonney" numberOfLines={1} style={{ color: COLORS.text }}>
           {item.name}
         </AppText>
-        <AppText
-          size="label"
-          numberOfLines={1}
-          style={{ color: COLORS.textMuted, marginTop: 2 }}
-        >
-          {item.restaurant}
-        </AppText>
+        {item.description ? (
+          <AppText
+            size="label"
+            numberOfLines={1}
+            style={{ color: COLORS.textMuted, marginTop: 2 }}
+          >
+            {item.description}
+          </AppText>
+        ) : null}
 
         <View style={styles.meta}>
           <AppText size="bonney" style={{ color: COLORS.primary }}>
-            GHS {item.price.toFixed(2)}
+            {formatPrice(item.priceMinor)}
           </AppText>
         </View>
       </View>
@@ -119,5 +134,4 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 8,
   },
-  timeRow: { flexDirection: "row", alignItems: "center", gap: 3 },
 });
