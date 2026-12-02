@@ -1,22 +1,31 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { formatPrice } from "@/store/slices/menuSlice";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = {
-  total: number;
+  totalMinor: number;
   itemCount: number;
   onPress: () => void;
   disabled?: boolean;
+  loading?: boolean;
 };
 
 export default function CartCheckoutBar({
-  total,
+  totalMinor,
   itemCount,
   onPress,
   disabled,
+  loading,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const off = disabled || loading || itemCount === 0;
 
   return (
     <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
@@ -25,21 +34,26 @@ export default function CartCheckoutBar({
           {itemCount} {itemCount === 1 ? "item" : "items"}
         </AppText>
         <AppText size="title" style={{ color: COLORS.text }}>
-          GHS {total.toFixed(2)}
+          {formatPrice(totalMinor)}
         </AppText>
       </View>
 
       <TouchableOpacity
         onPress={onPress}
-        disabled={disabled}
+        disabled={off}
         activeOpacity={0.85}
-        style={[styles.cta, disabled && styles.ctaDisabled]}
+        style={[styles.cta, off && styles.ctaDisabled]}
         accessibilityRole="button"
         accessibilityLabel="Go to checkout"
+        accessibilityState={{ disabled: off, busy: !!loading }}
       >
-        <AppText size="bonney" style={styles.ctaText}>
-          Go to checkout
-        </AppText>
+        {loading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <AppText size="bonney" style={styles.ctaText}>
+            Go to checkout
+          </AppText>
+        )}
       </TouchableOpacity>
     </View>
   );
@@ -50,12 +64,12 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    bottom: -30,
+    bottom: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 16,
     gap: 12,
     backgroundColor: "#fff",
     borderTopWidth: 1,

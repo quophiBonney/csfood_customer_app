@@ -143,7 +143,6 @@ export default function HomeBanner({ onOrderPress }: HomeBannerProps) {
               marginLeft: 70 * s,
               marginTop: 4 * s,
               marginBottom: 14 * s,
-              width: 640 * s,
               transform: [{ rotate: "-1.5deg" }],
             }}
           />

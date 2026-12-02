@@ -4,6 +4,7 @@ import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { selectSelectedBranch } from "@/store/slices/branchSlice";
+import { addToCart, MAX_QTY, MIN_QTY } from "@/store/slices/cartSlice";
 import {
   fetchCategoryItems,
   formatPrice,
@@ -25,23 +26,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 const PLACEHOLDER = {
   uri: "https://via.placeholder.com/600/E6E8F0/9CA3AF?text=%20",
 };
-
-const MIN_QTY = 1;
-const MAX_QTY = 99;
-
-type Extra = { id: string; label: string; priceMinor: number };
-
-/** Turns the item's modifiers into selectable extras (defensive about field names). */
-function toExtras(modifiers: unknown[] | undefined): Extra[] {
-  return (modifiers ?? []).map((m, i) => {
-    const r = m as Record<string, any>;
-    return {
-      id: String(r._id ?? r.id ?? i),
-      label: String(r.name ?? r.label ?? "Option"),
-      priceMinor: Number(r.priceMinor ?? r.priceDeltaMinor ?? 0),
-    };
-  });
-}
 
 export default function MenuItemDetails() {
   const router = useRouter();
@@ -77,11 +61,12 @@ export default function MenuItemDetails() {
     reviews?: string;
     prepTime?: number;
   };
-  const rating = extra.rating ?? 4.8;
-  const reviews = extra.reviews ?? "5,000+";
+  const rating =
+    typeof extra.rating === "number" ? extra.rating.toFixed(1) : "—";
+  const reviews = extra.reviews ? `(${extra.reviews})` : "";
+  const prepLabel = extra.prepTime ? `${extra.prepTime}` : "—";
   const prepTime = extra.prepTime;
-  const prepLabel = prepTime ? `${prepTime}-${prepTime + 15}` : "30-46";
-  const extras = useMemo(() => toExtras(item?.modifiers), [item]);
+  const extras = item?.modifiers ?? [];
 
   const [quantity, setQuantity] = useState(1);
   const [selectedExtras, setSelectedExtras] = useState<Set<string>>(
@@ -111,7 +96,7 @@ export default function MenuItemDetails() {
   const extrasTotalMinor = useMemo(
     () =>
       extras
-        .filter((e) => selectedExtras.has(e.id))
+        .filter((e) => selectedExtras.has(e._id))
         .reduce((sum, e) => sum + e.priceMinor, 0),
     [extras, selectedExtras],
   );
@@ -197,7 +182,7 @@ export default function MenuItemDetails() {
             <View className="items-center">
               <AppText size="bonney" className="mb-1">
                 <Ionicons name="star-sharp" size={14} />
-                {rating.toFixed(1)}
+                {rating}
               </AppText>
               <AppText size="label" style={{ color: COLORS.textMuted }}>
                 ({reviews})
@@ -244,13 +229,13 @@ export default function MenuItemDetails() {
               </AppText>
 
               {extras.map((opt) => {
-                const selected = selectedExtras.has(opt.id);
+                const selected = selectedExtras.has(opt._id);
                 return (
                   <TouchableOpacity
-                    key={opt.id}
+                    key={opt._id}
                     style={styles.optionRow}
                     activeOpacity={0.7}
-                    onPress={() => toggleExtra(opt.id)}
+                    onPress={() => toggleExtra(opt._id)}
                   >
                     <View style={styles.optionLeft}>
                       <Ionicons
@@ -258,7 +243,7 @@ export default function MenuItemDetails() {
                         size={20}
                         color={selected ? COLORS.primary : "#9CA3AF"}
                       />
-                      <AppText size="body">{opt.label}</AppText>
+                      <AppText size="body">{opt.name}</AppText>
                     </View>
                     {opt.priceMinor > 0 && (
                       <AppText size="label" style={{ color: COLORS.primary }}>
@@ -324,7 +309,20 @@ export default function MenuItemDetails() {
           style={styles.cta}
           activeOpacity={0.85}
           onPress={() => {
-            /* dispatch add-to-cart with item._id, quantity, [...selectedExtras] */
+            if (!item || !branchId) return;
+            dispatch(
+              addToCart({
+                branchId,
+                itemId: item._id,
+                categoryId: item.categoryId,
+                name: item.name,
+                imageUrl: item.imageUrl,
+                unitPriceMinor: item.priceMinor,
+                modifiers: extras.filter((e) => selectedExtras.has(e._id)),
+                quantity,
+              }),
+            );
+            router.back();
           }}
         >
           <AppText size="bonney" className="text-white pt-2">

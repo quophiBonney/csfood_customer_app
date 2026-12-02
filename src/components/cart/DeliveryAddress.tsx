@@ -1,7 +1,5 @@
 // components/map/DeliveryMap.tsx
 import AddressPill from "@/components/map/AddressPill";
-import AddressSheet from "@/components/map/AddressSheet";
-import type { DeliveryAddress } from "@/components/map/types";
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -13,156 +11,87 @@ import {
 import { useRef, useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 
-// Free, no API key. Alternatives: /styles/bright and /styles/positron.
-// For production, consider your own provider (Stadia, MapTiler) for reliability.
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
-
-const DEFAULT_ADDRESSES: DeliveryAddress[] = [
-  {
-    id: "home",
-    label: "Home",
-    line: "12 Ring Road, Accra",
-    lat: 5.56,
-    lng: -0.2057,
-    icon: "home",
-  },
-  {
-    id: "work",
-    label: "Work",
-    line: "Osu Oxford St, Accra",
-    lat: 5.556,
-    lng: -0.182,
-    icon: "briefcase",
-  },
-];
-
 const ZOOM_LEVEL = 14;
 
+// Shape that AddressPill expects — NOT the Redux shape.
+export type MapAddress = {
+  id: string;
+  label: string;
+  line: string;
+  lat: number;
+  lng: number;
+};
+
 type Props = {
-  addresses?: DeliveryAddress[];
-  initialAddressId?: string;
-  /** Height of the map area (pill sits above it, outside this). */
+  address: MapAddress;
   height?: number;
-  onAddressChange?: (address: DeliveryAddress) => void;
-  onUseCurrentLocation?: () => void;
-  onAddNew?: () => void;
+  onAddressPress: () => void; // ← the prop CartScreen needs
 };
 
 export default function DeliveryMap({
-  addresses = DEFAULT_ADDRESSES,
-  initialAddressId = "home",
+  address,
   height = 150,
-  onAddressChange,
-  onUseCurrentLocation,
-  onAddNew,
+  onAddressPress,
 }: Props) {
   const cameraRef = useRef<CameraRef>(null);
-  const sheetRef = useRef<any>(null);
-
-  const [selected, setSelected] = useState<DeliveryAddress>(
-    () => addresses.find((a) => a.id === initialAddressId) ?? addresses[0],
-  );
   const [mapReady, setMapReady] = useState(false);
 
-  const openSheet = () => sheetRef.current?.snapToIndex(0);
-
-  const animateTo = (address: DeliveryAddress) => {
+  const recenter = () =>
     cameraRef.current?.easeTo({
       center: [address.lng, address.lat],
       zoom: ZOOM_LEVEL,
       duration: 500,
     });
-  };
-
-  const handleSelect = (address: DeliveryAddress) => {
-    setSelected(address);
-    animateTo(address);
-    onAddressChange?.(address);
-    sheetRef.current?.close();
-  };
-
-  const handleUseCurrentLocation = () => {
-    sheetRef.current?.close();
-    onUseCurrentLocation?.();
-  };
-
-  const handleAddNew = () => {
-    sheetRef.current?.close();
-    onAddNew?.();
-  };
-
-  const recenter = () => animateTo(selected);
 
   return (
-    <>
-      <View style={styles.root}>
-        {/* Pill sits in normal flow — above the map */}
-        <AddressPill address={selected} onPress={openSheet} />
+    <View style={styles.root}>
+      <AddressPill address={address} onPress={onAddressPress} />
 
-        {/* Map fills its own block below the pill */}
-        <View style={[styles.mapWrap, { height }]}>
-          <Map
-            style={{ flex: 1 }}
-            mapStyle={MAP_STYLE}
-            androidView="texture"
-            logo={false}
-            attribution={false}
-            onDidFinishLoadingMap={() => setMapReady(true)}
-          >
-            <Camera
-              ref={cameraRef}
-              initialViewState={{
-                center: [selected.lng, selected.lat],
-                zoom: ZOOM_LEVEL,
-              }}
-            />
-
-            {mapReady && (
-              <Marker lngLat={[selected.lng, selected.lat]}>
-                <View style={styles.markerWrap}>
-                  <View style={styles.markerPulse} />
-                  <View style={styles.markerPin}>
-                    <Ionicons name="restaurant" size={16} color="#fff" />
-                  </View>
+      <View style={[styles.mapWrap, { height }]}>
+        <Map
+          style={{ flex: 1 }}
+          mapStyle={MAP_STYLE}
+          androidView="texture"
+          logo={false}
+          attribution={false}
+          onDidFinishLoadingMap={() => setMapReady(true)}
+        >
+          <Camera
+            ref={cameraRef}
+            initialViewState={{
+              center: [address.lng, address.lat],
+              zoom: ZOOM_LEVEL,
+            }}
+          />
+          {mapReady && (
+            <Marker lngLat={[address.lng, address.lat]}>
+              <View style={styles.markerWrap}>
+                <View style={styles.markerPulse} />
+                <View style={styles.markerPin}>
+                  <Ionicons name="restaurant" size={16} color="#fff" />
                 </View>
-              </Marker>
-            )}
-          </Map>
+              </View>
+            </Marker>
+          )}
+        </Map>
 
-          {/* Recenter FAB floats over the map only */}
-          <TouchableOpacity
-            style={styles.fab}
-            onPress={recenter}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Recenter map on delivery address"
-          >
-            <Ionicons name="locate" size={22} color={COLORS.primary} />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={recenter}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Recenter map on delivery address"
+        >
+          <Ionicons name="locate" size={22} color={COLORS.primary} />
+        </TouchableOpacity>
       </View>
-
-      {/*
-        AddressSheet is rendered as a sibling (outside root) so its
-        absolute/backdrop layers aren't clipped by the map's overflow: hidden.
-      */}
-      <AddressSheet
-        ref={sheetRef}
-        addresses={addresses}
-        selectedId={selected.id}
-        onSelect={handleSelect}
-        onUseCurrentLocation={handleUseCurrentLocation}
-        onAddNew={handleAddNew}
-      />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    width: "100%",
-    gap: 10,
-  },
+  root: { width: "100%", gap: 10 },
   mapWrap: {
     width: "100%",
     borderRadius: 16,

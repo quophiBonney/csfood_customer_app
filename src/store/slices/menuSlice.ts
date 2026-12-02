@@ -25,7 +25,8 @@ export type MenuModifier = {
   _id: string;
   name: string;
   priceMinor: number;
-  category?: string; // free-form group label: "Drinks", "Extras", "Sides"…
+  category?: string;
+  label?: string;
 };
 
 export type MenuItem = {

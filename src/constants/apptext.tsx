@@ -38,7 +38,7 @@ const SIZE_SCALE: Record<
   display: { fontSize: 36, lineHeight: 44, variant: "extraBold" }, // hero / splash text
   header: { fontSize: 21, lineHeight: 36, variant: "bold" },
   header2: { fontSize: 30, lineHeight: 36, variant: "bold" },
-  title: { fontSize: 18, lineHeight: 30, variant: "semiBold" }, // section / card titles
+  title: { fontSize: 17, lineHeight: 30, variant: "semiBold" }, // section / card titles
   subtitle: { fontSize: 15, lineHeight: 24, variant: "medium" }, // supporting text under titles
   body: { fontSize: 14, lineHeight: 22, variant: "regular" },
   body2: { fontSize: 14, lineHeight: 22, variant: "bold" },

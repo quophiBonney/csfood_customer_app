@@ -18,15 +18,11 @@ export default function AddressPill({ address, onPress }: Props) {
       accessibilityRole="button"
       accessibilityLabel={`Change delivery address, currently ${address.label}, ${address.line}`}
     >
-      <View style={styles.iconWrap}>
-        <Ionicons name="location" size={20} color={COLORS.primary} />
-      </View>
-
       <View style={styles.body}>
         <AppText size="label" style={styles.caption}>
           Delivering to
         </AppText>
-        <AppText size="bonney" numberOfLines={1} style={styles.title}>
+        <AppText size="label" numberOfLines={1} style={styles.title}>
           {address.label} — {address.line}
         </AppText>
       </View>
@@ -43,17 +39,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#fff",
-    borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "#F3F4F6",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
   },
   iconWrap: {
     width: 40,

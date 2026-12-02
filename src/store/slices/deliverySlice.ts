@@ -34,5 +34,7 @@ const deliveryLocationSlice = createSlice({
 
 export const { setSelectedDeliveryAddress, clearSelectedDeliveryAddress } =
   deliveryLocationSlice.actions;
-
+type Rootish = { deliveryLocation: DeliveryLocationState };
+export const selectSelectedAddress = (s: Rootish) =>
+  s.deliveryLocation.selectedAddress;
 export default deliveryLocationSlice.reducer;

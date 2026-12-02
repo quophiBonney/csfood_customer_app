@@ -379,7 +379,7 @@ function PickCard({
 
       {/* Details */}
       <View style={styles.details}>
-        <AppText size="bonney" numberOfLines={1}>
+        <AppText size="body2" numberOfLines={1}>
           {item.name}
         </AppText>
 

@@ -1,101 +1,124 @@
-import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
-type CartItem = {
+export type CartLineModifier = {
   _id: string;
   name: string;
-  price: number;
-  image?: string;
-  quantity: number;
-  restaurantId: string;
+  priceMinor: number;
 };
 
-type AddToCartPayload = {
-  _id: string;
+/** A snapshot of the menu item at the time it was added (name, image, branch price). */
+export type CartLine = {
+  /** itemId + chosen modifiers: same dish with different extras = separate lines. */
+  key: string;
+  itemId: string;
+  categoryId: string;
   name: string;
-  price: number;
-  image?: string;
+  imageUrl?: string;
+  unitPriceMinor: number;
+  modifiers: CartLineModifier[];
   quantity: number;
-  restaurantId: string;
 };
 
 type CartState = {
-  items: CartItem[];
-  totalAmount: number;
+  /** Prices are per branch, so a cart belongs to exactly one branch. */
+  branchId: string | null;
+  lines: CartLine[];
 };
 
-const initialState: CartState = {
-  items: [],
-  totalAmount: 0,
-};
+const initialState: CartState = { branchId: null, lines: [] };
 
-const calculateTotal = (items: CartItem[]) =>
-  items.reduce((total, item) => total + item.price * item.quantity, 0);
+export const MIN_QTY = 1;
+export const MAX_QTY = 99;
+
+const clamp = (q: number) =>
+  Math.min(MAX_QTY, Math.max(MIN_QTY, Math.floor(q)));
+
+export const cartLineKey = (itemId: string, modifierIds: string[]) =>
+  `${itemId}|${[...modifierIds].sort().join(",")}`;
+
+/** (item price + chosen modifiers) × quantity, in minor units. */
+export const lineTotalMinor = (line: CartLine) =>
+  (line.unitPriceMinor +
+    line.modifiers.reduce((sum, m) => sum + m.priceMinor, 0)) *
+  line.quantity;
+
+type AddPayload = Omit<CartLine, "key" | "quantity"> & {
+  branchId: string;
+  quantity: number;
+};
 
 const cartSlice = createSlice({
   name: "cart",
   initialState,
   reducers: {
-    addToCart: (state, action: PayloadAction<AddToCartPayload>) => {
-      const item = action.payload;
+    addToCart(state, { payload }: PayloadAction<AddPayload>) {
+      const { branchId, quantity, ...rest } = payload;
 
-      const existing = state.items.find((i) => i._id === item._id);
+      if (!Array.isArray(state.lines)) state.lines = [];
+
+      if (state.branchId && state.branchId !== branchId) state.lines = [];
+      state.branchId = branchId;
+
+      const key = cartLineKey(
+        rest.itemId,
+        rest.modifiers.map((m) => m._id),
+      );
+      const existing = state.lines.find((l) => l.key === key);
+      if (state.branchId && state.branchId !== branchId) state.lines = [];
+      state.branchId = branchId;
 
       if (existing) {
-        existing.quantity += item.quantity;
+        existing.quantity = clamp(existing.quantity + quantity);
+        // refresh the snapshot with the latest price
+        existing.unitPriceMinor = rest.unitPriceMinor;
       } else {
-        state.items.push({
-          _id: item._id,
-          name: item.name,
-          price: item.price,
-          image: item.image,
-          quantity: item.quantity,
-          restaurantId: item.restaurantId,
-        });
+        state.lines.push({ ...rest, key, quantity: clamp(quantity) });
       }
-
-      state.totalAmount = calculateTotal(state.items);
     },
-
-    removeFromCart: (state, action: PayloadAction<string>) => {
-      state.items = state.items.filter((item) => item._id !== action.payload);
-      state.totalAmount = calculateTotal(state.items);
+    setLineQuantity(state, { payload }) {
+      if (!Array.isArray(state.lines)) state.lines = [];
+      const line = state.lines.find((l) => l.key === payload.key);
+      if (line) line.quantity = clamp(payload.quantity);
     },
-
-    increaseQty: (state, action: PayloadAction<string>) => {
-      const item = state.items.find((i) => i._id === action.payload);
-
-      if (item) item.quantity += 1;
-
-      state.totalAmount = calculateTotal(state.items);
+    removeLine(state, { payload }) {
+      if (!Array.isArray(state.lines)) state.lines = [];
+      state.lines = state.lines.filter((l) => l.key !== payload);
+      if (state.lines.length === 0) state.branchId = null;
     },
-
-    decreaseQty: (state, action: PayloadAction<string>) => {
-      const item = state.items.find((i) => i._id === action.payload);
-
-      if (item) {
-        if (item.quantity > 1) {
-          item.quantity -= 1;
-        } else {
-          state.items = state.items.filter((i) => i._id !== action.payload);
-        }
-      }
-
-      state.totalAmount = calculateTotal(state.items);
-    },
-
-    clearCart: (state) => {
-      state.items = [];
-      state.totalAmount = 0;
+    clearCart() {
+      return initialState;
     },
   },
 });
 
-export const {
-  addToCart,
-  removeFromCart,
-  increaseQty,
-  decreaseQty,
-  clearCart,
-} = cartSlice.actions;
+export const { addToCart, setLineQuantity, removeLine, clearCart } =
+  cartSlice.actions;
+
+type S = { cart: CartState };
+
+export const selectCartLines = (s: S) =>
+  Array.isArray(s.cart?.lines) ? s.cart.lines : [];
+export const selectCartBranchId = (s: S) => s.cart.branchId;
+export const selectCartCount = (s: S) =>
+  selectCartLines(s).reduce((n, l) => n + l.quantity, 0);
+export const selectCartSubtotalMinor = (s: S) =>
+  selectCartLines(s).reduce((sum, l) => sum + lineTotalMinor(l), 0);
+
+/** Fees come from the backend; anything not provided counts as 0. */
+export const cartTotalMinor = (
+  subtotalMinor: number,
+  fees: {
+    deliveryFeeMinor?: number;
+    serviceFeeMinor?: number;
+    discountMinor?: number;
+  } = {},
+) =>
+  Math.max(
+    0,
+    subtotalMinor +
+      (fees.deliveryFeeMinor ?? 0) +
+      (fees.serviceFeeMinor ?? 0) -
+      (fees.discountMinor ?? 0),
+  );
 
 export default cartSlice.reducer;

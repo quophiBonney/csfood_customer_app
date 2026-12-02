@@ -1,30 +1,32 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { formatPrice } from "@/store/slices/menuSlice";
 import { StyleSheet, View } from "react-native";
 
-type Row = { label: string; value: number; emphasis?: boolean };
-
 type Props = {
-  subtotal: number;
-  deliveryFee?: number;
-  serviceFee?: number;
-  discount?: number;
+  subtotalMinor: number;
+  deliveryFeeMinor?: number;
+  serviceFeeMinor?: number;
+  discountMinor?: number;
+  totalMinor: number;
 };
 
 export default function CartSummary({
-  subtotal,
-  deliveryFee = 0,
-  serviceFee = 0,
-  discount = 0,
+  subtotalMinor,
+  deliveryFeeMinor,
+  serviceFeeMinor,
+  discountMinor,
+  totalMinor,
 }: Props) {
-  const total = Math.max(0, subtotal + deliveryFee + serviceFee - discount);
-
-  const rows: Row[] = [
-    { label: "Subtotal", value: subtotal },
-    { label: "Delivery fee", value: deliveryFee },
-    { label: "Service fee", value: serviceFee },
-    ...(discount > 0 ? [{ label: "Promo discount", value: -discount }] : []),
+  const rows: { label: string; value: number }[] = [
+    { label: "Subtotal", value: subtotalMinor },
   ];
+  if (deliveryFeeMinor !== undefined)
+    rows.push({ label: "Delivery fee", value: deliveryFeeMinor });
+  if (serviceFeeMinor !== undefined)
+    rows.push({ label: "Service fee", value: serviceFeeMinor });
+  if (discountMinor && discountMinor > 0)
+    rows.push({ label: "Promo discount", value: -discountMinor });
 
   return (
     <View style={styles.card}>
@@ -37,7 +39,8 @@ export default function CartSummary({
             size="body"
             style={[styles.value, r.value < 0 && { color: "#16A34A" }]}
           >
-            {r.value < 0 ? "- " : ""}GHS {Math.abs(r.value).toFixed(2)}
+            {r.value < 0 ? "- " : ""}
+            {formatPrice(Math.abs(r.value))}
           </AppText>
         </View>
       ))}
@@ -49,7 +52,7 @@ export default function CartSummary({
           Total
         </AppText>
         <AppText size="title" style={{ color: COLORS.text }}>
-          GHS {total.toFixed(2)}
+          {formatPrice(totalMinor)}
         </AppText>
       </View>
     </View>
@@ -73,9 +76,5 @@ const styles = StyleSheet.create({
   },
   label: { color: COLORS.textMuted },
   value: { color: COLORS.text },
-  divider: {
-    height: 1,
-    backgroundColor: "#F3F4F6",
-    marginVertical: 6,
-  },
+  divider: { height: 1, backgroundColor: "#F3F4F6", marginVertical: 6 },
 });

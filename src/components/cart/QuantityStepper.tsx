@@ -5,21 +5,16 @@ import { StyleSheet, TouchableOpacity, View } from "react-native";
 
 type Size = "sm" | "md";
 
-type QuantityStepperProps = {
+type Props = {
   value: number;
   onChange: (next: number) => void;
   min?: number;
   max?: number;
   size?: Size;
+  disabled?: boolean;
 };
 
-const DIMENSIONS: Record<
-  Size,
-  { height: number; btn: number; icon: number; minWidth: number }
-> = {
-  sm: { height: 34, btn: 26, icon: 16, minWidth: 100 },
-  md: { height: 50, btn: 36, icon: 22, minWidth: 140 },
-};
+const ICON: Record<Size, number> = { sm: 16, md: 22 };
 
 export default function QuantityStepper({
   value,
@@ -27,18 +22,18 @@ export default function QuantityStepper({
   min = 1,
   max = 99,
   size = "md",
-}: QuantityStepperProps) {
-  const dim = DIMENSIONS[size];
-  const canDec = value > min;
-  const canInc = value < max;
-
-  const dec = () => canDec && onChange(Math.max(min, value - 1));
-  const inc = () => canInc && onChange(Math.min(max, value + 1));
+  disabled = false,
+}: Props) {
+  const canDec = !disabled && value > min;
+  const canInc = !disabled && value < max;
 
   return (
-    <View className="border border-gray-300 rounded-xl  p-2 flex flex-row justify-between">
+    <View
+      className="border border-gray-300 rounded-xl p-2 flex flex-row items-center justify-between"
+      style={disabled && styles.disabled}
+    >
       <TouchableOpacity
-        onPress={dec}
+        onPress={() => onChange(Math.max(min, value - 1))}
         disabled={!canDec}
         activeOpacity={0.7}
         hitSlop={8}
@@ -48,17 +43,21 @@ export default function QuantityStepper({
       >
         <Ionicons
           name="remove"
-          size={dim.icon}
+          size={ICON[size]}
           color={canDec ? COLORS.text : "#D1D5DB"}
         />
       </TouchableOpacity>
 
-      <AppText size="bonney" style={styles.value}>
+      <AppText
+        size="bonney"
+        style={styles.value}
+        accessibilityLabel={`Quantity ${value}`}
+      >
         {value}
       </AppText>
 
       <TouchableOpacity
-        onPress={inc}
+        onPress={() => onChange(Math.min(max, value + 1))}
         disabled={!canInc}
         activeOpacity={0.7}
         hitSlop={8}
@@ -68,7 +67,7 @@ export default function QuantityStepper({
       >
         <Ionicons
           name="add"
-          size={dim.icon}
+          size={ICON[size]}
           color={canInc ? COLORS.text : "#D1D5DB"}
         />
       </TouchableOpacity>
@@ -77,22 +76,6 @@ export default function QuantityStepper({
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    paddingHorizontal: 4,
-  },
-  btn: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 999,
-  },
-  value: {
-    minWidth: 28,
-    textAlign: "center",
-    color: COLORS.text,
-  },
+  value: { minWidth: 28, textAlign: "center", color: COLORS.text },
+  disabled: { opacity: 0.5 },
 });
