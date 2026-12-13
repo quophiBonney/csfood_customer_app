@@ -1,10 +1,10 @@
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View } from "react-native";
-import { ACTIVE_STEPS, OrderStatus } from "./types";
+import { getStepIndex, OrderStatus } from "./types";
 
 type Step = {
-  status: OrderStatus;
+  status: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
 };
@@ -25,11 +25,9 @@ type Props = {
 };
 
 export default function OrderStatusStepper({ status }: Props) {
-  // "picked_up" maps visually onto the "on_the_way" step.
-  const effectiveStatus: OrderStatus =
-    status === "picked_up" ? "on_the_way" : status;
-
-  const currentIndex = Math.max(0, ACTIVE_STEPS.indexOf(effectiveStatus));
+  // Backend statuses (accepted, ready_for_pickup, picked_up,
+  // out_for_delivery…) are mapped onto the four visual steps.
+  const currentIndex = getStepIndex(status);
 
   return (
     <View style={styles.row}>

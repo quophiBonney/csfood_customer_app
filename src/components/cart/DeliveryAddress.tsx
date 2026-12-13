@@ -18,9 +18,13 @@ const ZOOM_LEVEL = 14;
 export type MapAddress = {
   id: string;
   label: string;
+  line1: string;
+  city: string;
   line: string;
   lat: number;
   lng: number;
+  country: string;
+  region: string;
 };
 
 type Props = {

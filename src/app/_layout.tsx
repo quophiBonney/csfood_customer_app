@@ -52,11 +52,6 @@ function RootNavigator() {
       active = false;
     };
   }, [dispatch]);
-
-  // Route guard
-  //   not signed in            → login
-  //   signed in, unverified    → OTP screen
-  //   signed in, verified      → home (tabs)
   useEffect(() => {
     if (!authReady) return;
 
@@ -64,7 +59,6 @@ function RootNavigator() {
     const inAuthGroup = group === "(auth)";
     const onVerifyScreen = inAuthGroup && screen === "verifyotp";
 
-    // The backend lets any account type log in; this is the customer app.
     if (isAuthenticated && user && user.type !== "customer") {
       dispatch(logoutUser());
       return;
@@ -74,9 +68,6 @@ function RootNavigator() {
       if (!inAuthGroup) router.replace("/login");
       return;
     }
-
-    // Backend issues tokens to "pending_verification" users on login,
-    // so keep them on the OTP screen until the email is verified.
     if (user?.status === "pending_verification") {
       if (!onVerifyScreen) {
         router.replace({
@@ -94,12 +85,9 @@ function RootNavigator() {
     <>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)" />
-        {/* Contains login.tsx, signup.tsx, verifyotp.tsx, etc. */}
         <Stack.Screen name="(tabs)" />
       </Stack>
       <StatusBar style="auto" />
-
-      {/* Cover the stack until we know where to send the user (avoids a login flash) */}
       {!authReady && (
         <View style={StyleSheet.absoluteFill}>
           <AppLoader />
@@ -130,19 +118,21 @@ export default function RootLayout() {
   }
 
   return (
-    <View style={styles.appRoot}>
-      <Provider store={store}>
-        <PersistGate
-          loading={<AppLoader />}
-          persistor={persistor}
-          onBeforeLift={() => setPersistReady(true)}
-        >
-          <GestureHandlerRootView style={{ flex: 1 }}>
-            <RootNavigator />
-          </GestureHandlerRootView>
-        </PersistGate>
-      </Provider>
-    </View>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <View style={styles.appRoot}>
+        <Provider store={store}>
+          <PersistGate
+            loading={<AppLoader />}
+            persistor={persistor}
+            onBeforeLift={() => setPersistReady(true)}
+          >
+            <GestureHandlerRootView style={{ flex: 1 }}>
+              <RootNavigator />
+            </GestureHandlerRootView>
+          </PersistGate>
+        </Provider>
+      </View>
+    </GestureHandlerRootView>
   );
 }
 

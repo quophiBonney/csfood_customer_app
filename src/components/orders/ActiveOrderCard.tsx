@@ -1,40 +1,46 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { orderBranchName, orderTotalAmount } from "@/store/slices/orderSlice";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { Order, STATUS_LABEL } from "./types";
+import {
+  COURIER_ACTIVE_STATUSES,
+  Order,
+  orderCourier,
+  orderCurrency,
+  orderEtaMinutes,
+  orderRestaurantName,
+  statusLabel,
+} from "./types";
 
 type Props = {
   order: Order;
   onTrack: () => void;
+  onPressDetails?: () => void;
   onCallCourier?: () => void;
   onChatCourier?: () => void;
 };
 
-const COURIER_ACTIVE_STATUSES = new Set<Order["status"]>([
-  "picked_up",
-  "on_the_way",
-]);
-
 export default function ActiveOrderCard({
   order,
   onTrack,
+  onPressDetails,
   onCallCourier,
   onChatCourier,
 }: Props) {
-  const itemsSummary = order.items
-    .map((item) => `${item.quantity}× ${item.name}`)
+  const itemsSummary = (order.items ?? [])
+    .map((item) => `${item.quantity}× ${item.name ?? "Item"}`)
     .join(" · ");
 
+  const courier = orderCourier(order);
   const showCourier =
-    Boolean(order.courier) && COURIER_ACTIVE_STATUSES.has(order.status);
+    Boolean(courier) && COURIER_ACTIVE_STATUSES.has(String(order.status));
 
+  const eta = orderEtaMinutes(order);
   const etaText =
-    order.etaMinutes != null
-      ? order.etaMinutes <= 0
-        ? "Arriving now"
-        : `${order.etaMinutes} min`
-      : null;
+    eta != null ? (eta <= 0 ? "Arriving now" : `${eta} min`) : null;
+
+  const restaurantName = orderRestaurantName(order, orderBranchName(order));
 
   return (
     <View style={styles.card}>
@@ -44,7 +50,7 @@ export default function ActiveOrderCard({
             <View style={styles.statusDotInner} />
           </View>
           <AppText size="label" style={styles.statusText}>
-            {STATUS_LABEL[order.status]}
+            {statusLabel(order.status)}
           </AppText>
         </View>
 
@@ -61,27 +67,34 @@ export default function ActiveOrderCard({
       </View>
 
       <View style={styles.restaurantRow}>
-        <View style={styles.restaurantMeta}>
+        <TouchableOpacity
+          style={styles.restaurantMeta}
+          onPress={onPressDetails}
+          disabled={!onPressDetails}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`View details for order from ${restaurantName}`}
+        >
           <AppText
             size="bonney"
             numberOfLines={1}
             style={styles.restaurantName}
           >
-            {order.restaurant.name}
+            {restaurantName}
           </AppText>
           <AppText size="label" numberOfLines={1} style={styles.itemsSummary}>
             {itemsSummary}
           </AppText>
-        </View>
+        </TouchableOpacity>
 
         <View style={styles.priceBadge}>
           <AppText size="body2" style={styles.priceText}>
-            GHS {order.total.toFixed(2)}
+            {orderCurrency(order)} {orderTotalAmount(order).toFixed(2)}
           </AppText>
         </View>
       </View>
 
-      {showCourier && order.courier ? (
+      {showCourier && courier ? (
         <View style={styles.courierRow}>
           <View style={styles.courierAvatar}>
             <MaterialCommunityIcons
@@ -93,7 +106,7 @@ export default function ActiveOrderCard({
 
           <View style={styles.courierInfo}>
             <AppText size="label" numberOfLines={1} style={styles.courierName}>
-              {order.courier.name}
+              {courier.name}
             </AppText>
           </View>
 
@@ -104,7 +117,7 @@ export default function ActiveOrderCard({
                 style={styles.iconBtn}
                 activeOpacity={0.75}
                 accessibilityRole="button"
-                accessibilityLabel={`Message ${order.courier.name}`}
+                accessibilityLabel={`Message ${courier.name}`}
               >
                 <Ionicons
                   name="chatbubble-ellipses-outline"
@@ -120,7 +133,7 @@ export default function ActiveOrderCard({
                 style={styles.iconBtnPrimary}
                 activeOpacity={0.75}
                 accessibilityRole="button"
-                accessibilityLabel={`Call ${order.courier.name}`}
+                accessibilityLabel={`Call ${courier.name}`}
               >
                 <Ionicons name="call" size={17} color={COLORS.primary} />
               </TouchableOpacity>

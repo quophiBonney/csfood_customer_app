@@ -20,21 +20,24 @@ import authReducer, {
 import branchReducer from "./slices/branchSlice";
 import cartReducer from "./slices/cartSlice";
 import deliveryReducer from "./slices/deliverySlice";
+import loyaltySliceReducer from "./slices/loyaltySlice";
 import menuReducer from "./slices/menuSlice";
 import orderReducer from "./slices/orderSlice";
 import paymentReducer from "./slices/paymentSlice";
 import restaurantReducer from "./slices/restaurantSlice";
 import selectedItemReducer from "./slices/selectedItemSlice";
-
+import settingsReducer from "./slices/settingsSlice";
 const appReducer = combineReducers({
   menu: menuReducer,
   cart: cartReducer,
   order: orderReducer,
   auth: authReducer,
-  payment: paymentReducer,
+  payments: paymentReducer,
+  settings: settingsReducer,
   branch: branchReducer,
   deliveryLocation: deliveryReducer,
   selectedItem: selectedItemReducer,
+  loyalty: loyaltySliceReducer,
   restaurant: restaurantReducer,
 });
 
@@ -47,7 +50,7 @@ const rootReducer: Reducer<AppState, UnknownAction> = (state, action) => {
       logoutUser.fulfilled.match(action) ||
       deleteAccount.fulfilled.match(action))
   ) {
-    const { order: _order, payment: _payment, ...rest } = state;
+    const { order: _order, payments: _payment, ...rest } = state;
     return appReducer(rest as unknown as AppState, action);
   }
   return appReducer(state, action);

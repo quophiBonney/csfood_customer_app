@@ -1,16 +1,12 @@
+// authSlice.ts
 import { api, registerRefreshFailureHandler, tokenStore } from "@/services/api";
 import { createAsyncThunk, createSlice, type Dispatch } from "@reduxjs/toolkit";
 
-/* ────────────────────────────────────────────────────────────────
- * Types
- * ──────────────────────────────────────────────────────────────── */
-
-/** Mirrors backend `publicUser()` + fields merged in from /auth/me. */
 export type AuthUser = {
   id: string;
   email: string;
   type: string;
-  status?: string; // "pending_verification" | "active" | "suspended" | "locked"
+  status?: string;
   emailVerifiedAt?: string | null;
   lastLoginAt?: string | null;
   isOrgWide?: boolean;
@@ -91,6 +87,10 @@ type AuthState = {
   customer: CustomerProfile | null;
   customerStatus: AuthStatus;
 
+  // Convenience mirror of `customer.addresses` so screens can read
+  // `state.auth.addresses` without digging into the nested profile.
+  addresses: CustomerAddress[];
+
   sessions: SessionInfo[];
   sessionsLoading: boolean;
   resetPasswordSucceeded: boolean;
@@ -110,14 +110,11 @@ const initialState: AuthState = {
   customerId: null,
   customer: null,
   customerStatus: "idle",
+  addresses: [],
   sessions: [],
   sessionsLoading: false,
   resetPasswordSucceeded: false,
 };
-
-/* ────────────────────────────────────────────────────────────────
- * Helpers
- * ──────────────────────────────────────────────────────────────── */
 
 function unwrap<T>(body: unknown): T {
   if (body && typeof body === "object" && "data" in (body as any)) {
@@ -137,16 +134,13 @@ function rejection(err: any): AuthError {
   };
 }
 
-/** Backend lowercases Customer.email but not always User lookups — normalise here. */
 const normEmail = (email: string) => email.trim().toLowerCase();
 
-/** loadUserContext returns Sets; if one is serialised it can arrive as `{}`. */
 const toStringArray = (v: unknown): string[] =>
   Array.isArray(v) ? (v as string[]) : [];
 
-/* ────────────────────────────────────────────────────────────────
- * Response shapes (match backend auth.service.js)
- * ──────────────────────────────────────────────────────────────── */
+const addressesOf = (customer: CustomerProfile | null | undefined) =>
+  Array.isArray(customer?.addresses) ? customer!.addresses! : [];
 
 type LoginResponse = {
   user: AuthUser;
@@ -162,15 +156,11 @@ type RefreshResponse = {
   refreshToken: string;
   refreshTokenExpiresAt: string;
 };
-
-/** register() → { user: publicUser, customerId, otpSent } */
 type RegisterResponse = {
   user: AuthUser;
   customerId: string;
   otpSent: boolean;
 };
-
-/** loadUserContext() */
 type MeResponse = {
   id: string;
   email: string;
@@ -180,21 +170,12 @@ type MeResponse = {
   permissions: string[];
   branchIds: string[];
   sessionId: string | null;
-  profileRef?: string; // only present if backend adds it to /auth/me
+  profileRef?: string;
 };
 
 type ResetPasswordResponse = { reset: true };
 type RevokeOthersResponse = { revokedCount: number };
 
-/* ────────────────────────────────────────────────────────────────
- * Thunks — registration & login
- * ──────────────────────────────────────────────────────────────── */
-
-/**
- * POST /auth/register
- * Backend creates the Customer profile first, then the User login
- * (type "customer", status "pending_verification") and sends an OTP.
- */
 export const register = createAsyncThunk<
   RegisterResponse,
   {
@@ -260,11 +241,6 @@ export const login = createAsyncThunk<
 });
 export const loginUser = login;
 
-/**
- * POST /auth/verify-otp
- * `purpose` is optional — pass it if your verify-otp validator requires it
- * ("customer_email_verification" after register, "customer_login" for OTP login).
- */
 export const verifyOTP = createAsyncThunk<
   {
     user: AuthUser;
@@ -581,15 +557,69 @@ export const removeCustomerAddress = createAsyncThunk<
   }
 });
 
-/* ────────────────────────────────────────────────────────────────
- * Slice
- * ──────────────────────────────────────────────────────────────── */
+export const getUserAddress = createAsyncThunk<
+  { addresses: CustomerAddress[]; customer: CustomerProfile | null },
+  void,
+  { rejectValue: AuthError }
+>("user/getUserAddress", async (_, { rejectWithValue }) => {
+  try {
+    const body = (await api.get("/customers/me")).data;
+    const customer = unwrap<CustomerProfile>(body);
+    return { addresses: addressesOf(customer), customer: customer ?? null };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+
+export const saveUserAddress = createAsyncThunk<
+  {
+    customer: CustomerProfile;
+    addresses: CustomerAddress[];
+    address: CustomerAddress | null;
+  },
+  {
+    label?: string;
+    line1: string;
+    city: string;
+    region?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+    isDefault?: boolean;
+  },
+  { rejectValue: AuthError }
+>("user/saveUserAddress", async (payload, { rejectWithValue }) => {
+  try {
+    const body = (await api.post("/customers/me/addresses", payload)).data;
+    const customer = unwrap<CustomerProfile>(body);
+    const addresses = addressesOf(customer);
+    return {
+      customer,
+      addresses,
+      address: addresses.length ? addresses[addresses.length - 1] : null,
+    };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
+
+export const removeUserAddress = createAsyncThunk<
+  { addresses: CustomerAddress[]; addressId: string },
+  { addressId: string },
+  { rejectValue: AuthError }
+>("user/removeUserAddress", async ({ addressId }, { rejectWithValue }) => {
+  try {
+    await api.delete(`customers/me/addresses/${encodeURIComponent(addressId)}`);
+    return { addressId, addresses: [] };
+  } catch (err) {
+    return rejectWithValue(rejection(err));
+  }
+});
 
 const authSlice = createSlice({
   name: "auth",
   initialState,
   reducers: {
-    /** Pure state reset. Does NOT touch SecureStore. */
     logout(state) {
       Object.assign(state, initialState);
     },
@@ -600,7 +630,6 @@ const authSlice = createSlice({
     clearResetPasswordFlag(state) {
       state.resetPasswordSucceeded = false;
     },
-    /** Clear the pending-verification context (e.g. user backs out of OTP screen). */
     clearPendingVerification(state) {
       state.otpSent = false;
       state.pendingEmail = null;
@@ -609,7 +638,6 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      /* ── register ─────────────────────────────────────────── */
       .addCase(register.pending, (state) => {
         state.status = "loading";
         state.error = null;
@@ -617,12 +645,9 @@ const authSlice = createSlice({
       })
       .addCase(register.fulfilled, (state, action) => {
         state.status = "succeeded";
-        // otpSent=false means the account exists but the code failed to send:
-        // the UI should still go to the OTP screen and offer "Resend".
         state.otpSent = action.payload.otpSent;
         state.pendingEmail = action.payload.user.email;
         state.customerId = action.payload.customerId;
-        // No tokens yet — not authenticated until verifyOTP/login succeeds.
       })
       .addCase(register.rejected, (state, action) => {
         state.status = "failed";
@@ -702,6 +727,7 @@ const authSlice = createSlice({
         state.token = null;
         state.sessionId = null;
         state.customer = null;
+        state.addresses = [];
         state.lastError = action.payload ?? null;
       })
 
@@ -791,40 +817,106 @@ const authSlice = createSlice({
         state.customerStatus = "succeeded";
         state.customer = action.payload;
         state.customerId = action.payload._id;
+        state.addresses = addressesOf(action.payload);
       })
       .addCase(fetchCustomerProfile.rejected, (state, action) => {
         state.customerStatus = "failed";
         state.lastError = action.payload ?? null;
       })
+
       .addCase(updateCustomerProfile.fulfilled, (state, action) => {
         state.customer = action.payload;
+        state.addresses = addressesOf(action.payload);
       })
       .addCase(updateCustomerProfile.rejected, (state, action) => {
         state.error = action.payload?.message ?? "Failed to update profile";
         state.lastError = action.payload ?? null;
       })
+
       .addCase(addCustomerAddress.fulfilled, (state, action) => {
         state.customer = action.payload;
+        state.addresses = addressesOf(action.payload);
       })
       .addCase(addCustomerAddress.rejected, (state, action) => {
         state.error = action.payload?.message ?? "Failed to add address";
         state.lastError = action.payload ?? null;
       })
+
       .addCase(updateCustomerAddress.fulfilled, (state, action) => {
         state.customer = action.payload;
+        state.addresses = addressesOf(action.payload);
       })
       .addCase(updateCustomerAddress.rejected, (state, action) => {
         state.error = action.payload?.message ?? "Failed to update address";
         state.lastError = action.payload ?? null;
       })
+
       .addCase(removeCustomerAddress.fulfilled, (state, action) => {
         if (state.customer?.addresses) {
           state.customer.addresses = state.customer.addresses.filter(
             (a) => a._id !== action.payload.addressId,
           );
         }
+        state.addresses = state.addresses.filter(
+          (a) => a._id !== action.payload.addressId,
+        );
       })
       .addCase(removeCustomerAddress.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Failed to remove address";
+        state.lastError = action.payload ?? null;
+      })
+
+      /* ── getUserAddress ───────────────────────────────────── */
+      .addCase(getUserAddress.pending, (state) => {
+        state.error = null;
+        state.lastError = null;
+      })
+      .addCase(getUserAddress.fulfilled, (state, action) => {
+        state.addresses = action.payload.addresses;
+        if (action.payload.customer) {
+          state.customer = action.payload.customer;
+          state.customerId = action.payload.customer._id;
+          state.customerStatus = "succeeded";
+        }
+      })
+      .addCase(getUserAddress.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Failed to fetch addresses";
+        state.lastError = action.payload ?? null;
+      })
+
+      /* ── saveUserAddress ──────────────────────────────────── */
+      .addCase(saveUserAddress.pending, (state) => {
+        state.error = null;
+        state.lastError = null;
+      })
+      .addCase(saveUserAddress.fulfilled, (state, action) => {
+        state.customer = action.payload.customer;
+        state.addresses = action.payload.addresses;
+        if (action.payload.customer?._id) {
+          state.customerId = action.payload.customer._id;
+        }
+      })
+      .addCase(saveUserAddress.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Failed to save address";
+        state.lastError = action.payload ?? null;
+      })
+
+      /* ── removeUserAddress ────────────────────────────────── */
+      .addCase(removeUserAddress.pending, (state) => {
+        state.error = null;
+        state.lastError = null;
+      })
+      .addCase(removeUserAddress.fulfilled, (state, action) => {
+        state.addresses = state.addresses.filter(
+          (a) => a._id !== action.payload.addressId,
+        );
+        if (state.customer?.addresses) {
+          state.customer.addresses = state.customer.addresses.filter(
+            (a) => a._id !== action.payload.addressId,
+          );
+        }
+      })
+      .addCase(removeUserAddress.rejected, (state, action) => {
         state.error = action.payload?.message ?? "Failed to remove address";
         state.lastError = action.payload ?? null;
       })
@@ -852,9 +944,13 @@ export const {
   clearPendingVerification,
 } = authSlice.actions;
 
-/** True when the login exists but the email hasn't been verified yet. */
 export const selectNeedsVerification = (s: { auth: AuthState }) =>
   s.auth.user?.status === "pending_verification";
+
+export const selectAddresses = (s: { auth: AuthState }) => s.auth.addresses;
+
+export const selectDefaultAddress = (s: { auth: AuthState }) =>
+  s.auth.addresses.find((a) => a.isDefault) ?? s.auth.addresses[0] ?? null;
 
 export const wireRefreshFailure = (dispatch: Dispatch) => {
   registerRefreshFailureHandler(() => {

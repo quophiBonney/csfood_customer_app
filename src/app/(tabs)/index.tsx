@@ -1,13 +1,18 @@
+import { useRouter } from "expo-router";
+import { ScrollView, StyleSheet, View } from "react-native";
+
 import ActualCategories from "@/components/categories/ActualCategories";
 import Categories from "@/components/home/Categories";
 import HomeBanner from "@/components/home/homeBanner";
 import HomeHeader from "@/components/home/homeHeader";
+import LocationSheet from "@/components/location/LocationSheet";
 import { COLORS } from "@/constants/colors";
-import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useDeliveryAddress } from "@/hooks/useDeliveryAddress";
 
 export default function HomeScreen() {
   const router = useRouter();
+
+  const { sheetProps } = useDeliveryAddress({ autoPrompt: true });
 
   return (
     <View style={styles.screen}>
@@ -31,6 +36,8 @@ export default function HomeScreen() {
         <ActualCategories categoryName="Fufu" />
         <ActualCategories categoryName="Rice ball" />
       </ScrollView>
+
+      <LocationSheet {...sheetProps} />
     </View>
   );
 }

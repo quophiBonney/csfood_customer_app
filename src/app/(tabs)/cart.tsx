@@ -1,11 +1,12 @@
-// app/(tabs)/cart.tsx  — or wherever your CartScreen lives
 import CartCheckoutBar from "@/components/cart/CartCheckoutBar";
 import CartItemRow from "@/components/cart/CartItemRow";
 import CartSummary from "@/components/cart/CartSummary";
-import DeliveryMap from "@/components/cart/DeliveryAddress";
-import DeliveryAddressSheet from "@/components/ui/DeliveryAddressSheet";
+import LocationSheet from "@/components/location/LocationSheet";
+import DeliveryMap from "@/components/map/DeliveryMap";
+import type { DeliveryAddress as MapAddress } from "@/components/map/types";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import { useDeliveryAddress } from "@/hooks/useDeliveryAddress";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   cartTotalMinor,
@@ -15,15 +16,21 @@ import {
   selectCartSubtotalMinor,
   setLineQuantity,
 } from "@/store/slices/cartSlice";
-import {
-  selectSelectedAddress,
-  setSelectedDeliveryAddress,
-} from "@/store/slices/deliverySlice";
+import { selectSelectedAddress } from "@/store/slices/deliverySlice";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+// Fields the database stores that the slice type may not declare.
+type StoredAddressFields = Partial<{
+  line1: string;
+  line2: string;
+  city: string;
+  region: string;
+  country: string;
+}>;
 
 export default function CartScreen() {
   const router = useRouter();
@@ -35,33 +42,45 @@ export default function CartScreen() {
   const subtotalMinor = useAppSelector(selectCartSubtotalMinor);
   const selectedAddress = useAppSelector(selectSelectedAddress);
 
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [locating, setLocating] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Same selection, persistence and location logic as Home, no auto-prompt here.
+  const { openSheet, sheetProps } = useDeliveryAddress();
 
   const fees = {};
   const totalMinor = cartTotalMinor(subtotalMinor, fees);
 
-  // Redux DeliveryAddress → DeliveryMap's MapAddress shape.
-  const mapAddress = useMemo(
-    () =>
-      selectedAddress
-        ? {
-            id: selectedAddress._id,
-            label: selectedAddress.label,
-            line: selectedAddress.details,
-            lat: selectedAddress.latitude,
-            lng: selectedAddress.longitude,
-          }
-        : null,
-    [selectedAddress],
-  );
+  // Back that never dead-ends when there's no navigation history.
+  const goBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  }, [router]);
 
-  // The sheet already speaks the Redux shape — no transform needed.
-  const sheetAddresses = useMemo(
-    () => (selectedAddress ? [selectedAddress] : []),
-    [selectedAddress],
-  );
+  // Redux address -> the shape DeliveryMap and AddressPill expect.
+  // Coordinates may arrive as strings, so coerce before checking.
+  const mapAddress = useMemo<MapAddress | null>(() => {
+    if (!selectedAddress) return null;
+
+    const lat = Number(selectedAddress.latitude);
+    const lng = Number(selectedAddress.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+    const stored = selectedAddress as typeof selectedAddress &
+      StoredAddressFields;
+
+    const line1 = stored.line1 ?? selectedAddress.details ?? "";
+
+    return {
+      id: selectedAddress._id,
+      label: selectedAddress.label,
+      line: selectedAddress.details ?? line1,
+      line1,
+      line2: stored.line2,
+      city: stored.city ?? "",
+      region: stored.region ?? "",
+      country: stored.country ?? "",
+      lat,
+      lng,
+    };
+  }, [selectedAddress]);
 
   /* ───────── Empty state ───────── */
   if (lines.length === 0) {
@@ -79,7 +98,7 @@ export default function CartScreen() {
         <TouchableOpacity
           style={styles.emptyCta}
           activeOpacity={0.85}
-          onPress={() => router.back()}
+          onPress={goBack}
         >
           <AppText size="label" style={styles.emptyCtaText}>
             Browse menu
@@ -92,11 +111,11 @@ export default function CartScreen() {
   /* ───────── Cart ───────── */
   return (
     <View style={styles.screen}>
-      {/* Header — in normal flow, below notch */}
+      {/* Header, in normal flow below the notch */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => router.back()}
+          onPress={goBack}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -129,11 +148,34 @@ export default function CartScreen() {
           />
         ))}
 
-        {mapAddress && (
-          <DeliveryMap
-            address={mapAddress}
-            onAddressPress={() => setSheetOpen(true)}
-          />
+        {mapAddress ? (
+          <DeliveryMap address={mapAddress} onAddressPress={openSheet} />
+        ) : (
+          // No address yet, still give the user a way to open the sheet.
+          <TouchableOpacity
+            style={styles.noAddress}
+            activeOpacity={0.85}
+            onPress={openSheet}
+            accessibilityRole="button"
+            accessibilityLabel="Add delivery address"
+          >
+            <View style={styles.noAddressIcon}>
+              <Ionicons
+                name="location-outline"
+                size={20}
+                color={COLORS.primary}
+              />
+            </View>
+            <View style={styles.noAddressBody}>
+              <AppText size="label" style={{ color: COLORS.textMuted }}>
+                Delivering to
+              </AppText>
+              <AppText size="label" style={{ color: COLORS.text }}>
+                Add a delivery address
+              </AppText>
+            </View>
+            <Ionicons name="chevron-down" size={20} color={COLORS.text} />
+          </TouchableOpacity>
         )}
 
         <CartSummary
@@ -149,28 +191,8 @@ export default function CartScreen() {
         onPress={() => router.push("/(screens)/checkout")}
       />
 
-      {/*
-        Sheet — sibling of ScrollView, child of root flex:1 view.
-        Always mounted, driven by `visible`. This is the ONLY sheet in the tree.
-      */}
-      <DeliveryAddressSheet
-        visible={sheetOpen}
-        addresses={sheetAddresses}
-        selectedId={selectedAddress?._id ?? null}
-        locating={locating}
-        deletingId={deletingId}
-        onClose={() => setSheetOpen(false)}
-        onSelect={(addr) => {
-          dispatch(setSelectedDeliveryAddress(addr));
-          setSheetOpen(false);
-        }}
-        onDelete={(id) => {
-          // TODO: dispatch(deleteAddress(id)) once you add it to the slice
-        }}
-        onUseCurrentLocation={() => {
-          // TODO: expo-location → dispatch(setSelectedDeliveryAddress(...))
-        }}
-      />
+      {/* The only sheet in the tree, driven by the shared hook. */}
+      <LocationSheet {...sheetProps} />
     </View>
   );
 }
@@ -204,6 +226,28 @@ const styles = StyleSheet.create({
     paddingBottom: 160, // leaves room for sticky CartCheckoutBar
     gap: 12,
   },
+
+  /* no-address fallback */
+  noAddress: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#F3F4F6",
+    backgroundColor: "#FFF7ED",
+  },
+  noAddressIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  noAddressBody: { flex: 1 },
 
   /* empty state */
   emptyScreen: {

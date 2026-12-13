@@ -3,104 +3,90 @@ import {
   OrderHistoryRow,
   OrdersEmptyState,
   OrdersTabs,
-  type Order,
   type OrdersTab,
 } from "@/components/orders";
+import OrderDetailsSheet from "@/components/orders/OrderDetailSheet";
+import {
+  isActiveOrder,
+  isPastOrder,
+  orderCourier,
+  type Order,
+} from "@/components/orders/types";
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
-import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useAppDispatch, useAppSelector } from "@/store";
+import {
+  getMyOrders,
+  selectOrders,
+  selectOrdersError,
+  selectOrdersLoading,
+} from "@/store/slices/orderSlice";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Linking,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-// Mock data — replace with `useSelector((s: RootState) => s.orders.list)`.
-const ACTIVE_ORDERS: Order[] = [
-  {
-    id: "o1",
-    restaurant: {
-      name: "Burger Haven",
-      image: {
-        uri: "https://images.pexels.com/photos/1639557/pexels-photo-1639557.jpeg?auto=compress&cs=tinysrgb&w=200",
-      },
-    },
-    items: [
-      { name: "Cheeseburger", quantity: 2, price: 25 },
-      { name: "Fries", quantity: 1, price: 20 },
-    ],
-    total: 78.5,
-    status: "on_the_way",
-    placedAt: new Date().toISOString(),
-    etaMinutes: 18,
-    courier: { name: "Kwame A.", rating: 4.9 },
-  },
-];
-
-const PAST_ORDERS: Order[] = [
-  {
-    id: "o2",
-    restaurant: {
-      name: "Wrap Station",
-      image: {
-        uri: "https://images.pexels.com/photos/461198/pexels-photo-461198.jpeg?auto=compress&cs=tinysrgb&w=200",
-      },
-    },
-    items: [{ name: "Chicken Wrap", quantity: 1, price: 20 }],
-    total: 45.5,
-    status: "delivered",
-    placedAt: "2025-11-12T14:30:00.000Z",
-    rating: 5,
-  },
-  {
-    id: "o3",
-    restaurant: {
-      name: "Green Bowl",
-      image: {
-        uri: "https://images.pexels.com/photos/1435904/pexels-photo-1435904.jpeg?auto=compress&cs=tinysrgb&w=200",
-      },
-    },
-    items: [
-      { name: "Caesar Salad", quantity: 1, price: 30 },
-      { name: "Lemonade", quantity: 2, price: 40 },
-    ],
-    total: 32.0,
-    status: "delivered",
-    placedAt: "2025-11-08T11:15:00.000Z",
-  },
-  {
-    id: "o4",
-    restaurant: {
-      name: "Pizza Roma",
-      image: {
-        uri: "https://images.pexels.com/photos/825661/pexels-photo-825661.jpeg?auto=compress&cs=tinysrgb&w=200",
-      },
-    },
-    items: [{ name: "Margherita", quantity: 1, price: 30 }],
-    total: 65.0,
-    status: "cancelled",
-    placedAt: "2025-11-01T19:45:00.000Z",
-  },
-];
 
 export default function OrdersScreen() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
+
+  const orders: Order[] = useAppSelector(selectOrders);
+  const loading = useAppSelector(selectOrdersLoading);
+  const error = useAppSelector(selectOrdersError);
+
   const [tab, setTab] = useState<OrdersTab>("active");
   const [refreshing, setRefreshing] = useState(false);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  // Replace with real data fetch
-  const activeOrders = ACTIVE_ORDERS;
-  const pastOrders = PAST_ORDERS;
-
-  const visible = useMemo(
-    () => (tab === "active" ? activeOrders : pastOrders),
-    [tab, activeOrders, pastOrders],
+  /* Fetch on every focus so new / updated orders appear immediately. */
+  useFocusEffect(
+    useCallback(() => {
+      dispatch(getMyOrders());
+    }, [dispatch]),
   );
+
+  const activeOrders = useMemo(() => orders.filter(isActiveOrder), [orders]);
+  const pastOrders = useMemo(() => orders.filter(isPastOrder), [orders]);
+
+  const detailsOrder = useMemo(
+    () => orders.find((o) => o._id === detailsId) ?? null,
+    [orders, detailsId],
+  );
+
+  const visible: Order[] = tab === "active" ? activeOrders : pastOrders;
 
   const onRefresh = async () => {
     setRefreshing(true);
-    // await refetchOrders();
-    setTimeout(() => setRefreshing(false), 800);
+    try {
+      await dispatch(getMyOrders()).unwrap();
+    } catch {
+      /* surfaced through `error` from the slice */
+    } finally {
+      setRefreshing(false);
+    }
   };
+
+  const callCourier = (order: Order) => {
+    const phone = orderCourier(order)?.phone;
+    if (phone) Linking.openURL(`tel:${phone}`);
+  };
+
+  const trackOrder = (order: Order) =>
+    router.push({
+      pathname: "/order-tracking",
+      params: { orderId: order._id },
+    });
+
+  const initialLoading = loading && orders.length === 0 && !refreshing;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
@@ -134,7 +120,29 @@ export default function OrdersScreen() {
           />
         }
       >
-        {visible.length === 0 ? (
+        {initialLoading ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={COLORS.primary} />
+          </View>
+        ) : error && orders.length === 0 ? (
+          <View style={styles.center}>
+            <AppText
+              size="label"
+              style={{ color: COLORS.textMuted, textAlign: "center" }}
+            >
+              {error}
+            </AppText>
+            <TouchableOpacity
+              onPress={onRefresh}
+              activeOpacity={0.85}
+              style={styles.retry}
+            >
+              <AppText size="label" style={{ color: COLORS.primary }}>
+                Try again
+              </AppText>
+            </TouchableOpacity>
+          </View>
+        ) : visible.length === 0 ? (
           <OrdersEmptyState
             icon={tab === "active" ? "bicycle-outline" : "receipt-outline"}
             title={
@@ -150,37 +158,37 @@ export default function OrdersScreen() {
           />
         ) : tab === "active" ? (
           <View style={{ gap: 12 }}>
-            {(visible as Order[]).map((order) => (
+            {visible.map((order: Order) => (
               <ActiveOrderCard
-                key={order.id}
+                key={order._id}
                 order={order}
-                onTrack={() =>
-                  router.push({
-                    pathname: "/order-tracking",
-                    params: { orderId: order.id },
-                  })
+                onTrack={() => trackOrder(order)}
+                onPressDetails={() => setDetailsId(order._id)}
+                onCallCourier={
+                  orderCourier(order)?.phone
+                    ? () => callCourier(order)
+                    : undefined
                 }
-                onCallCourier={() => {}}
                 onChatCourier={() => {}}
               />
             ))}
           </View>
         ) : (
           <View style={{ gap: 10 }}>
-            {(visible as Order[]).map((order) => (
+            {visible.map((order: Order) => (
               <OrderHistoryRow
-                key={order.id}
+                key={order._id}
                 order={order}
                 onPress={() =>
                   router.push({
                     pathname: "/(screens)/order-details",
-                    params: { id: order.id },
+                    params: { id: order._id },
                   })
                 }
                 onReorder={() =>
                   router.push({
                     pathname: "/(tabs)/cart",
-                    params: { reorderFrom: order.id },
+                    params: { reorderFrom: order._id },
                   })
                 }
               />
@@ -188,6 +196,16 @@ export default function OrdersScreen() {
           </View>
         )}
       </ScrollView>
+
+      <OrderDetailsSheet
+        visible={Boolean(detailsOrder)}
+        order={detailsOrder}
+        onClose={() => setDetailsId(null)}
+        onTrack={(order: Order) => {
+          setDetailsId(null);
+          trackOrder(order);
+        }}
+      />
     </View>
   );
 }
@@ -198,4 +216,17 @@ const styles = StyleSheet.create({
   tabsWrap: { paddingHorizontal: 16, paddingBottom: 12 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4 },
+  center: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    paddingTop: 60,
+  },
+  retry: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
 });

@@ -10,27 +10,35 @@ type Props = {
 };
 
 export default function AddressPill({ address, onPress }: Props) {
+  // line1 first, then city and region; fall back to the combined line.
+  const place = [address.line1 || address.line, address.city, address.region]
+    .filter((part, i, arr) => !!part && arr.indexOf(part) === i)
+    .join(", ");
+
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.9}
-      style={styles.pill}
-      accessibilityRole="button"
-      accessibilityLabel={`Change delivery address, currently ${address.label}, ${address.line}`}
-    >
+    <View style={styles.pill}>
       <View style={styles.body}>
         <AppText size="label" style={styles.caption}>
           Delivering to
         </AppText>
         <AppText size="label" numberOfLines={1} style={styles.title}>
-          {address.label} — {address.line}
+          {place}
         </AppText>
       </View>
 
-      <View style={styles.chevron}>
+      <TouchableOpacity
+        onPress={onPress}
+        activeOpacity={0.8}
+        hitSlop={10}
+        style={styles.chevron}
+        accessibilityRole="button"
+        accessibilityLabel={`Change delivery address, currently ${address.label}${
+          place ? `, ${place}` : ""
+        }`}
+      >
         <Ionicons name="chevron-down" size={20} color={COLORS.text} />
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
   );
 }
 

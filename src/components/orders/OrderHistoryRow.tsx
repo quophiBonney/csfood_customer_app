@@ -1,8 +1,20 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
+import {
+  orderBranchName,
+  orderItemCount,
+  orderTotalAmount,
+} from "@/store/slices/orderSlice";
 import { Ionicons } from "@expo/vector-icons";
 import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Order } from "./types";
+import {
+  isFailedOrder,
+  Order,
+  orderCurrency,
+  orderRestaurantName,
+  orderThumbnail,
+  statusLabel,
+} from "./types";
 
 type Props = {
   order: Order;
@@ -11,15 +23,20 @@ type Props = {
 };
 
 export default function OrderHistoryRow({ order, onPress, onReorder }: Props) {
-  const itemCount = order.items.reduce((s, i) => s + i.quantity, 0);
-  const placed = new Date(order.placedAt);
-  const dateLabel = placed.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const itemCount = orderItemCount(order);
+  const placed = order.createdAt ? new Date(order.createdAt) : null;
+  const dateLabel =
+    placed && !Number.isNaN(placed.valueOf())
+      ? placed.toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : "";
 
-  const cancelled = order.status === "cancelled";
+  const restaurantName = orderRestaurantName(order, orderBranchName(order));
+  const thumbnail = orderThumbnail(order);
+  const failed = isFailedOrder(order);
 
   return (
     <TouchableOpacity
@@ -27,9 +44,22 @@ export default function OrderHistoryRow({ order, onPress, onReorder }: Props) {
       onPress={onPress}
       style={styles.card}
       accessibilityRole="button"
-      accessibilityLabel={`Order from ${order.restaurant.name}, ${dateLabel}`}
+      accessibilityLabel={`Order from ${restaurantName}${
+        dateLabel ? `, ${dateLabel}` : ""
+      }`}
     >
-      <Image source={order.restaurant.image} style={styles.thumb} />
+      {thumbnail ? (
+        <Image source={thumbnail} style={styles.thumb} />
+      ) : (
+        <View
+          style={[
+            styles.thumb,
+            { alignItems: "center", justifyContent: "center" },
+          ]}
+        >
+          <Ionicons name="restaurant-outline" size={22} color="#9CA3AF" />
+        </View>
+      )}
 
       <View style={{ flex: 1 }}>
         <View className="flex flex-row justify-between gap-3 items-center">
@@ -39,17 +69,18 @@ export default function OrderHistoryRow({ order, onPress, onReorder }: Props) {
               numberOfLines={1}
               style={{ color: COLORS.text, flex: 1 }}
             >
-              {order.restaurant.name}
+              {restaurantName}
             </AppText>
             <AppText size="bonney" style={{ color: COLORS.text }}>
-              GHS {order.total.toFixed(2)}
+              {orderCurrency(order)} {orderTotalAmount(order).toFixed(2)}
             </AppText>
             <AppText
               size="caption2"
               numberOfLines={1}
               style={{ color: COLORS.textMuted, marginTop: 2 }}
             >
-              {itemCount} {itemCount === 1 ? "item" : "items"} · {dateLabel}
+              {itemCount} {itemCount === 1 ? "item" : "items"}
+              {dateLabel ? ` · ${dateLabel}` : ""}
             </AppText>
           </View>
           <View>
@@ -68,9 +99,12 @@ export default function OrderHistoryRow({ order, onPress, onReorder }: Props) {
         </View>
 
         <View style={styles.bottomRow}>
-          <View style={styles.cancelledPill}>
-            <AppText size="label" style={{ color: "#DC2626" }}>
-              Delivered
+          <View style={[styles.cancelledPill, !failed && styles.deliveredPill]}>
+            <AppText
+              size="label"
+              style={{ color: failed ? "#DC2626" : "#16A34A" }}
+            >
+              {statusLabel(order.status)}
             </AppText>
           </View>
         </View>
@@ -114,6 +148,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 999,
     backgroundColor: "#FEE2E2",
+  },
+  deliveredPill: {
+    backgroundColor: "#DCFCE7",
   },
   reorderBtn: {
     flexDirection: "row",
