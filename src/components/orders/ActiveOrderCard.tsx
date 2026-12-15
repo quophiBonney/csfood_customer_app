@@ -1,298 +1,499 @@
 import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
-import { orderBranchName, orderTotalAmount } from "@/store/slices/orderSlice";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
 import {
-  COURIER_ACTIVE_STATUSES,
+  orderBranchName,
+  orderItemCount,
+  orderTotalAmount,
+  type BranchSnapshot,
+} from "@/store/slices/orderSlice";
+import { Ionicons } from "@expo/vector-icons";
+import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  getStepIndex,
   Order,
-  orderCourier,
   orderCurrency,
   orderEtaMinutes,
-  orderRestaurantName,
-  statusLabel,
+  OrderItem,
+  orderThumbnail,
 } from "./types";
 
 type Props = {
   order: Order;
   onTrack: () => void;
+  onReceipt?: () => void;
   onPressDetails?: () => void;
-  onCallCourier?: () => void;
-  onChatCourier?: () => void;
 };
+
+const STEP_LABELS = ["Order placed", "Preparing", "On the way", "Delivered"];
+
+/** Shown in the banner when the API doesn't provide an ETA. */
+const BANNER_FALLBACK = [
+  "Order confirmed",
+  "Preparing your order",
+  "On the way to you",
+  "Delivered",
+];
+
+const itemLine = (item: OrderItem) =>
+  `${item.quantity}× ${item.name ?? "Item"}`;
 
 export default function ActiveOrderCard({
   order,
   onTrack,
+  onReceipt,
   onPressDetails,
-  onCallCourier,
-  onChatCourier,
 }: Props) {
-  const itemsSummary = (order.items ?? [])
-    .map((item) => `${item.quantity}× ${item.name ?? "Item"}`)
-    .join(" · ");
-
-  const courier = orderCourier(order);
-  const showCourier =
-    Boolean(courier) && COURIER_ACTIVE_STATUSES.has(String(order.status));
+  const currency = orderCurrency(order);
+  const currentIndex = getStepIndex(order.status);
+  const lastIndex = STEP_LABELS.length - 1;
 
   const eta = orderEtaMinutes(order);
-  const etaText =
-    eta != null ? (eta <= 0 ? "Arriving now" : `${eta} min`) : null;
+  const bannerText =
+    eta != null
+      ? eta <= 0
+        ? "Arriving now"
+        : `Arriving in ${eta} ${eta === 1 ? "min" : "mins"}`
+      : (BANNER_FALLBACK[currentIndex] ?? BANNER_FALLBACK[0]);
 
-  const restaurantName = orderRestaurantName(order, orderBranchName(order));
+  const items = order.items ?? [];
+  const firstLine = items[0] ? itemLine(items[0]) : "";
+  const restLine = items.slice(1).map(itemLine).join(", ");
+
+  const branchObj =
+    order.branch && typeof order.branch === "object"
+      ? (order.branch as BranchSnapshot)
+      : null;
+  const metaLine = [orderBranchName(order), branchObj?.city]
+    .filter(Boolean)
+    .join(" · ");
+
+  const thumbnail = orderThumbnail(order);
+  const itemCount = orderItemCount(order);
 
   return (
     <View style={styles.card}>
-      <View style={styles.topRow}>
-        <View style={styles.statusPill}>
-          <View style={styles.statusDotOuter}>
-            <View style={styles.statusDotInner} />
+      {/* ── Header: order number + total ───────────────────── */}
+      <View style={styles.section}>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText size="label" style={styles.caption}>
+              ORDER NUMBER
+            </AppText>
+            <AppText size="bonney" numberOfLines={1}>
+              #{order.orderNumber}
+            </AppText>
           </View>
-          <AppText size="label" style={styles.statusText}>
-            {statusLabel(order.status)}
-          </AppText>
+
+          <View style={styles.totalCol}>
+            <AppText size="label" style={styles.caption}>
+              Total
+            </AppText>
+            <AppText size="bonney">
+              {currency} {orderTotalAmount(order).toFixed(2)}
+            </AppText>
+          </View>
         </View>
 
-        {etaText ? (
-          <View style={styles.etaContainer}>
-            <AppText size="label" style={styles.etaCaption}>
-              EST. ARRIVAL
-            </AppText>
-            <AppText size="body2" style={styles.etaValue}>
-              {etaText}
-            </AppText>
+        {/* ── Arrival banner ──────────────────────────────── */}
+        <View style={styles.banner}>
+          <Ionicons name="time-outline" size={17} color={COLORS.primary} />
+          <AppText size="label" numberOfLines={1} style={styles.bannerText}>
+            {bannerText}
+          </AppText>
+          <View style={styles.liveHalo}>
+            <View style={styles.liveDot} />
           </View>
-        ) : null}
+        </View>
+
+        {/* ── Stepper ─────────────────────────────────────── */}
+        <View style={styles.stepper}>
+          {STEP_LABELS.map((label, index) => {
+            const done = index < currentIndex;
+            const current = index === currentIndex;
+            const leftActive = index <= currentIndex;
+            const rightActive = index < currentIndex;
+
+            return (
+              <View key={label} style={styles.stepCol}>
+                <View style={styles.stepTrack}>
+                  <View
+                    style={[
+                      styles.line,
+                      index === 0
+                        ? styles.lineHidden
+                        : leftActive && styles.lineActive,
+                    ]}
+                  />
+
+                  <View style={styles.stepSlot}>
+                    {current ? (
+                      <View style={styles.halo}>
+                        <View style={styles.dotFilled}>
+                          <View style={styles.dotCore} />
+                        </View>
+                      </View>
+                    ) : done ? (
+                      <View style={styles.dotFilled}>
+                        <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                      </View>
+                    ) : (
+                      <View style={styles.dotEmpty} />
+                    )}
+                  </View>
+
+                  <View
+                    style={[
+                      styles.line,
+                      index === lastIndex
+                        ? styles.lineHidden
+                        : rightActive && styles.lineActive,
+                    ]}
+                  />
+                </View>
+
+                <AppText
+                  size="label"
+                  numberOfLines={1}
+                  style={[
+                    styles.stepLabel,
+                    done && styles.stepLabelDone,
+                    current && styles.stepLabelCurrent,
+                  ]}
+                >
+                  {label}
+                </AppText>
+              </View>
+            );
+          })}
+        </View>
       </View>
 
-      <View style={styles.restaurantRow}>
+      <View style={styles.divider} />
+
+      {/* ── Items ──────────────────────────────────────────── */}
+      <View style={styles.section}>
+        <AppText size="label" style={styles.caption}>
+          YOUR ITEMS
+        </AppText>
+
         <TouchableOpacity
-          style={styles.restaurantMeta}
+          style={styles.itemRow}
           onPress={onPressDetails}
           disabled={!onPressDetails}
-          activeOpacity={0.7}
+          activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel={`View details for order from ${restaurantName}`}
+          accessibilityLabel="View order details"
         >
-          <AppText
-            size="bonney"
-            numberOfLines={1}
-            style={styles.restaurantName}
-          >
-            {restaurantName}
-          </AppText>
-          <AppText size="label" numberOfLines={1} style={styles.itemsSummary}>
-            {itemsSummary}
-          </AppText>
+          <View style={styles.thumbWrap}>
+            {thumbnail ? (
+              <Image source={thumbnail} style={styles.thumb} />
+            ) : (
+              <View style={[styles.thumb, styles.thumbPlaceholder]}>
+                <Ionicons name="restaurant-outline" size={22} color="#9CA3AF" />
+              </View>
+            )}
+            <View style={styles.countBadge}>
+              <AppText size="label" style={styles.countText}>
+                {itemCount}
+              </AppText>
+            </View>
+          </View>
+
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {firstLine ? (
+              <AppText size="label" numberOfLines={1} style={styles.itemTitle}>
+                {firstLine}
+              </AppText>
+            ) : null}
+            {restLine ? (
+              <AppText size="label" numberOfLines={1} style={styles.itemRest}>
+                {restLine}
+              </AppText>
+            ) : null}
+            {metaLine ? (
+              <AppText size="label" numberOfLines={1} style={styles.itemMeta}>
+                {metaLine}
+              </AppText>
+            ) : null}
+          </View>
         </TouchableOpacity>
 
-        <View style={styles.priceBadge}>
-          <AppText size="body2" style={styles.priceText}>
-            {orderCurrency(order)} {orderTotalAmount(order).toFixed(2)}
-          </AppText>
+        {/* ── Actions ───────────────────────────────────── */}
+        <View style={styles.actions}>
+          <TouchableOpacity
+            onPress={onTrack}
+            style={styles.trackBtn}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Track live order"
+          >
+            <AppText size="bonney" style={styles.trackText}>
+              Track order
+            </AppText>
+            <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={onReceipt}
+            disabled={!onReceipt}
+            style={styles.receiptBtn}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="View receipt"
+          >
+            <AppText size="label" style={styles.receiptText}>
+              Receipt
+            </AppText>
+          </TouchableOpacity>
         </View>
       </View>
-
-      {showCourier && courier ? (
-        <View style={styles.courierRow}>
-          <View style={styles.courierAvatar}>
-            <MaterialCommunityIcons
-              name="bike-fast"
-              size={18}
-              color={COLORS.primary}
-            />
-          </View>
-
-          <View style={styles.courierInfo}>
-            <AppText size="label" numberOfLines={1} style={styles.courierName}>
-              {courier.name}
-            </AppText>
-          </View>
-
-          <View style={styles.courierActions}>
-            {onChatCourier ? (
-              <TouchableOpacity
-                onPress={onChatCourier}
-                style={styles.iconBtn}
-                activeOpacity={0.75}
-                accessibilityRole="button"
-                accessibilityLabel={`Message ${courier.name}`}
-              >
-                <Ionicons
-                  name="chatbubble-ellipses-outline"
-                  size={18}
-                  color={COLORS.text}
-                />
-              </TouchableOpacity>
-            ) : null}
-
-            {onCallCourier ? (
-              <TouchableOpacity
-                onPress={onCallCourier}
-                style={styles.iconBtnPrimary}
-                activeOpacity={0.75}
-                accessibilityRole="button"
-                accessibilityLabel={`Call ${courier.name}`}
-              >
-                <Ionicons name="call" size={17} color={COLORS.primary} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      <TouchableOpacity
-        onPress={onTrack}
-        style={styles.cta}
-        activeOpacity={0.85}
-        accessibilityRole="button"
-        accessibilityLabel="Track live order"
-      >
-        <Ionicons name="navigate" size={17} color="#FFFFFF" />
-        <AppText size="bonney" style={styles.ctaText}>
-          Track order
-        </AppText>
-      </TouchableOpacity>
     </View>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * Support card — rendered once under the list of active orders
+ * ──────────────────────────────────────────────────────────────── */
+
+export function OrderSupportCard({ onPress }: { onPress?: () => void }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={!onPress}
+      activeOpacity={0.85}
+      style={styles.supportCard}
+      accessibilityRole="button"
+      accessibilityLabel="Get help with your order"
+    >
+      <View style={styles.supportIcon}>
+        <Ionicons name="headset-outline" size={20} color={COLORS.text} />
+      </View>
+
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText size="label" style={styles.supportTitle}>
+          Need help with your order?
+        </AppText>
+        <AppText size="label" style={styles.supportSub}>
+          Our support team is here for you
+        </AppText>
+      </View>
+
+      <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: "#EFECE6",
-    padding: 16,
-    gap: 14,
+    overflow: "hidden",
     shadowColor: "#111827",
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.05,
     shadowRadius: 18,
     elevation: 3,
   },
+  section: { padding: 16, gap: 14 },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "#E7E3DC",
+  },
 
-  topRow: {
+  /* header */
+  headerRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-end",
     justifyContent: "space-between",
     gap: 12,
   },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: "#FFF6EC",
-    borderWidth: 1,
-    borderColor: "#FDE5CC",
-  },
-  statusDotOuter: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: "rgba(234, 88, 12, 0.16)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statusDotInner: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.primary,
-  },
-  statusText: { color: COLORS.primary, fontWeight: "600" },
-
-  etaContainer: { alignItems: "flex-end" },
-  etaCaption: {
+  totalCol: { alignItems: "flex-end" },
+  caption: {
     color: COLORS.textMuted,
-    fontSize: 10,
-    letterSpacing: 0.6,
+    fontSize: 10.5,
+    letterSpacing: 0.8,
+    fontWeight: "600",
   },
-  etaValue: {
+  bigValue: {
     color: COLORS.text,
-    fontWeight: "700",
+    fontSize: 20,
+    fontWeight: "800",
+    marginTop: 2,
     fontVariant: ["tabular-nums"],
   },
 
-  restaurantRow: {
+  /* banner */
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 16,
+    backgroundColor: "#FDEBE0",
+  },
+  bannerText: {
+    flex: 1,
+    color: COLORS.primary,
+    fontWeight: "700",
+  },
+  liveHalo: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "rgba(249, 115, 22, 0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary,
+  },
+
+  /* stepper */
+  stepper: { flexDirection: "row" },
+  stepCol: { flex: 1, alignItems: "center", gap: 6 },
+  stepTrack: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  stepSlot: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  line: { flex: 1, height: 2, backgroundColor: "#E5E7EB" },
+  lineActive: { backgroundColor: COLORS.primary },
+  lineHidden: { backgroundColor: "transparent" },
+  halo: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(249, 115, 22, 0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dotFilled: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dotCore: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#FFFFFF",
+  },
+  dotEmpty: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#D1D5DB",
+  },
+  stepLabel: {
+    color: COLORS.textMuted,
+    fontSize: 10.5,
+    textAlign: "center",
+  },
+  stepLabelDone: { color: COLORS.text, fontWeight: "500" },
+  stepLabelCurrent: { color: COLORS.text, fontWeight: "700" },
+
+  /* items */
+  itemRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  restaurantMeta: { flex: 1, minWidth: 0 },
-  restaurantName: { color: COLORS.text, fontWeight: "600" },
-  itemsSummary: { color: COLORS.textMuted, marginTop: 3 },
-  priceBadge: {
-    flexShrink: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: "#F9FAFB",
+  thumbWrap: { width: 64, height: 64 },
+  thumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    backgroundColor: "#F3F4F6",
   },
-  priceText: {
-    color: COLORS.text,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-
-  courierRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 6,
-    borderRadius: 16,
-    backgroundColor: "#FAFAFA",
-    borderWidth: 1,
-    borderColor: "#F0F0F2",
-  },
-  courierAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#FFF6EC",
+  thumbPlaceholder: { alignItems: "center", justifyContent: "center" },
+  countBadge: {
+    position: "absolute",
+    right: 4,
+    bottom: 4,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 4,
+    borderRadius: 7,
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
   },
-  courierInfo: { flex: 1, minWidth: 0 },
-  courierName: { color: COLORS.text, fontWeight: "600" },
-  courierActions: {
+  countText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  itemTitle: { color: COLORS.text, fontWeight: "700" },
+  itemRest: { color: COLORS.textMuted, marginTop: 3 },
+  itemMeta: { color: COLORS.textMuted, fontSize: 11, marginTop: 5 },
+
+  /* actions */
+  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  trackBtn: {
+    flex: 1,
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: COLORS.primary,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    justifyContent: "center",
+    gap: 6,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 4,
   },
-  iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  trackText: { color: "#FFFFFF", fontWeight: "700" },
+  receiptBtn: {
+    height: 50,
+    paddingHorizontal: 22,
+    borderRadius: 16,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: "#E7E3DC",
     alignItems: "center",
     justifyContent: "center",
   },
-  iconBtnPrimary: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#FFF6EC",
-    borderWidth: 1,
-    borderColor: "#FDE5CC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  receiptText: { color: COLORS.text, fontWeight: "600" },
 
-  cta: {
+  /* support card */
+  supportCard: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: COLORS.primary,
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#EFECE6",
   },
-  ctaText: { color: "#FFFFFF", fontWeight: "700" },
+  supportIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#F3EFE8",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  supportTitle: { color: COLORS.text, fontWeight: "700" },
+  supportSub: { color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
 });

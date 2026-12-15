@@ -5,11 +5,11 @@ import {
   OrdersTabs,
   type OrdersTab,
 } from "@/components/orders";
+import { OrderSupportCard } from "@/components/orders/ActiveOrderCard";
 import OrderDetailsSheet from "@/components/orders/OrderDetailSheet";
 import {
   isActiveOrder,
   isPastOrder,
-  orderCourier,
   type Order,
 } from "@/components/orders/types";
 import AppText from "@/constants/apptext";
@@ -21,11 +21,11 @@ import {
   selectOrdersError,
   selectOrdersLoading,
 } from "@/store/slices/orderSlice";
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Linking,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -75,25 +75,32 @@ export default function OrdersScreen() {
     }
   };
 
-  const callCourier = (order: Order) => {
-    const phone = orderCourier(order)?.phone;
-    if (phone) Linking.openURL(`tel:${phone}`);
-  };
-
   const trackOrder = (order: Order) =>
     router.push({
       pathname: "/order-tracking",
       params: { orderId: order._id },
     });
 
+  // Point this at your support route.
+  const openSupport = () => router.push("/(screens)/support");
+
   const initialLoading = loading && orders.length === 0 && !refreshing;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.header}>
+      <View className="px-3 mb-5 flex flex-row justify-between items-center">
+        <TouchableOpacity
+          className="flex items-center justify-center rounded-full p-2 bg-white"
+          onPress={() => router.push("/(tabs)")}
+        >
+          <Ionicons name="chevron-back" size={22} />
+        </TouchableOpacity>
         <AppText size="header" style={{ color: COLORS.text }}>
           My orders
         </AppText>
+        <TouchableOpacity className="rounded-full p-2 bg-white">
+          <Ionicons name="call-outline" size={22} />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.tabsWrap}>
@@ -163,15 +170,11 @@ export default function OrdersScreen() {
                 key={order._id}
                 order={order}
                 onTrack={() => trackOrder(order)}
+                onReceipt={() => setDetailsId(order._id)}
                 onPressDetails={() => setDetailsId(order._id)}
-                onCallCourier={
-                  orderCourier(order)?.phone
-                    ? () => callCourier(order)
-                    : undefined
-                }
-                onChatCourier={() => {}}
               />
             ))}
+            <OrderSupportCard onPress={openSupport} />
           </View>
         ) : (
           <View style={{ gap: 10 }}>
@@ -211,7 +214,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#fff" },
+  screen: { flex: 1, backgroundColor: "#FAF9F7" },
   header: { paddingHorizontal: 16, paddingBottom: 12 },
   tabsWrap: { paddingHorizontal: 16, paddingBottom: 12 },
   scroll: { flex: 1 },

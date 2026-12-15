@@ -55,7 +55,7 @@ export default function OrdersTabs({ value, onChange, activeCount }: Props) {
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: "row",
-    backgroundColor: "#F3F4F6",
+    backgroundColor: "gray",
     borderRadius: 12,
     padding: 4,
     gap: 4,
