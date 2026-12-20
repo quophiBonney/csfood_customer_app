@@ -545,13 +545,6 @@ export default function AccountScreen({
               onPress={() => router.push("/(screens)/loyaltycard")}
             />
             <SettingsRow
-              icon="star-outline"
-              iconColor={PALETTE.warning}
-              label="Points history"
-              value={`${points.toLocaleString()} pts`}
-              onPress={() => handleNavigate("PointsHistory")}
-            />
-            <SettingsRow
               icon="gift-outline"
               iconColor="#ec4899"
               label="Rewards & claims"
@@ -587,19 +580,6 @@ export default function AccountScreen({
             rightType="switch"
             switchValue={prefs.biometricsEnabled}
             onSwitchChange={(v) => setPref("biometricsEnabled", v)}
-          />
-          <SettingsRow
-            icon="phone-portrait-outline"
-            iconColor="#6366f1"
-            label="Trusted devices"
-            value={
-              sessionsLoading
-                ? "…"
-                : sessions.length === 0
-                  ? "Manage"
-                  : `${sessions.length} active`
-            }
-            onPress={() => handleNavigate("TrustedDevices")}
           />
         </SettingsSection>
 

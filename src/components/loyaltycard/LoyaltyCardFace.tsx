@@ -135,17 +135,19 @@ function LoyaltyCardFace({
         </View>
 
         {/* Full number + copy button */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
           <AppText
+            size="label"
+            style={{ color: "white" }}
             numberOfLines={1}
             adjustsFontSizeToFit
-            style={{
-              flex: 1,
-              color: ink,
-              fontFamily: MONO,
-              fontSize: f(18),
-              letterSpacing: 1.4,
-            }}
           >
             {shown}
           </AppText>
