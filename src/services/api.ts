@@ -3,7 +3,7 @@ import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
 
-export const baseUrl = "https://csrestaurantbackend.hostless.app/api/v1";
+export const baseUrl = "https://csfoodbackend.hostless.app/api/v1";
 
 export const api = axios.create({
   baseURL: baseUrl,

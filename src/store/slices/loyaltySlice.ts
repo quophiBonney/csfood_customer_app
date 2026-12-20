@@ -68,6 +68,7 @@ export type LoyaltyCard = {
   expiresAt: string | null;
   hasDevice: boolean;
   deviceLabel: string | null;
+  cardNumber?: string;
 };
 
 export type ApplicationType = "new" | "upgrade" | "downgrade" | "renewal";
@@ -277,6 +278,7 @@ const normalizeTier = (t: any): LoyaltyTier => ({
 const normalizeCard = (c: any): LoyaltyCard => ({
   id: String(c.id ?? c._id),
   cardNumberMasked: c.cardNumberMasked ?? "",
+  cardNumber: c.cardNumber ?? undefined,
   cardholderName: c.cardholderName ?? "",
   tier: normalizeTierSnapshot(c.tier ?? c.tierSnapshot),
   deviceType: c.deviceType ?? null,
@@ -639,7 +641,20 @@ const loyaltySlice = createSlice({
       })
       .addCase(fetchMyCard.fulfilled, (state, action) => {
         state.cardStatus = "succeeded";
-        state.card = action.payload;
+        state.card = action.payload
+          ? {
+              id: action.payload.id,
+              cardNumberMasked: action.payload.cardNumberMasked,
+              cardholderName: action.payload.cardholderName,
+              tier: action.payload.tier,
+              status: action.payload.status,
+              expiresAt: action.payload.expiresAt,
+              hasDevice: action.payload.hasDevice,
+              deviceType: action.payload.deviceType,
+              deviceLabel: action.payload.deviceLabel,
+              cardNumber: action.payload.cardNumber,
+            }
+          : null;
       })
       .addCase(fetchMyCard.rejected, (state, action) => {
         state.cardStatus = "failed";

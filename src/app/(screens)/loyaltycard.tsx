@@ -28,6 +28,7 @@ import {
 } from "@/store/slices/loyaltySlice";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Pressable,
@@ -62,6 +63,13 @@ export default function LoyaltyCardScreen() {
   const isExpired = useAppSelector(selectIsCardExpired);
   const account = useAppSelector(selectLoyaltyAccount);
   const points = useAppSelector(selectPointsBalance);
+
+  console.log("[LC] render", {
+    cardLoaded,
+    hasCard: !!card,
+    cardNumber: (card as any)?.cardNumber,
+    cardNumberMasked: (card as any)?.cardNumberMasked,
+  });
 
   const { tiers, loading: tiersLoading } = useActiveTiers(true);
 
@@ -172,12 +180,21 @@ export default function LoyaltyCardScreen() {
           end={{ x: 1, y: 1 }}
           style={[styles.header, { paddingTop: insets.top + 16 }]}
         >
-          <AppText size="header" style={{ color: "white" }}>
-            Hello {holderName}
-          </AppText>
-          <AppText size="label" style={{ color: "white" }}>
-            Let&apos;s hunt for rewards today!
-          </AppText>
+          <View className="flex flex-row items-center gap-2">
+            <View>
+              <Ionicons
+                name="chevron-back"
+                size={25}
+                color="white"
+                onPress={() => router.push("/(tabs)/account")}
+              />
+            </View>
+            <View>
+              <AppText size="header" style={{ color: "white" }}>
+                Hello {holderName}
+              </AppText>
+            </View>
+          </View>
         </LinearGradient>
 
         {/* Floating points card */}
