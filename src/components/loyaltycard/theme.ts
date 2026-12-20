@@ -17,7 +17,7 @@ export const PALETTE = {
 
 export const MONO = Platform.select({ ios: "Courier", default: "monospace" });
 
-export const CARD_PADDING = 0;
+export const CARD_PADDING = 30;
 export const CARD_ASPECT = 1.586; // ISO/IEC 7810 ID-1
 export const CARD_WIDTH = Dimensions.get("window").width - CARD_PADDING * 2;
 

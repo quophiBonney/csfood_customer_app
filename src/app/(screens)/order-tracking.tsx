@@ -5,13 +5,7 @@ import AppText from "@/constants/apptext";
 import { COLORS } from "@/constants/colors";
 import { useOrder } from "@/hooks/useOrder";
 import { Href, router, useLocalSearchParams } from "expo-router";
-import {
-  ActivityIndicator,
-  Linking,
-  Share,
-  StyleSheet,
-  View,
-} from "react-native";
+import { ActivityIndicator, Share, StyleSheet, View } from "react-native";
 
 const DEV_STATUSES: OrderStatus[] = [
   "confirmed",
@@ -58,8 +52,9 @@ export default function OrderTrackingRoute() {
       <OrderTrackingScreen
         order={order}
         onBack={() => router.back()}
-        onCallCourier={() =>
-          order.courier?.phone && Linking.openURL(`tel:${order.courier.phone}`)
+        onCallCourier={
+          () => console.log(order.courier)
+          // order.courier?.phone && Linking.openURL(`tel:${order.courier.phone}`)
         }
         onChatCourier={() => router.push(`/chat/${order.id}` as Href)}
         onSupport={() => router.push(`/support/${order.id}` as Href)}

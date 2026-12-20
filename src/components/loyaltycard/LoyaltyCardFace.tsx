@@ -7,22 +7,14 @@ import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo, useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  CARD_ASPECT,
-  CARD_WIDTH,
-  fmtExpiryShort,
-  groupBy4,
-  maskCardNumber,
-  maskedFromDigits,
-  MONO,
-} from "./theme";
+import { CARD_WIDTH, fmtExpiryShort, groupBy4, MONO } from "./theme";
 
 type Props = {
   tier?: TierSnapshot | LoyaltyTier | null;
   holder?: string;
-  /** Number as masked by the backend (fallback display). */
+  /** Masked number from the backend (used only if the full number is missing). */
   number?: string | null;
-  /** Full number. Enables the reveal + copy buttons. */
+  /** Full card number. Always shown, never masked. */
   fullNumber?: string | null;
   expiry?: string | Date | null;
   status?: string | null;
@@ -35,7 +27,6 @@ function LoyaltyCardFace({
   number,
   fullNumber,
   expiry,
-  status,
   width = CARD_WIDTH,
 }: Props) {
   const design: any = tier?.design ?? {};
@@ -45,50 +36,30 @@ function LoyaltyCardFace({
 
   const s = Math.min(1, width / CARD_WIDTH);
   const f = (n: number) => Math.round(n * s * 10) / 10;
-  const height = width / CARD_ASPECT;
 
+  // Always prefer the full number; only fall back to the backend value
+  // when a full number is not available.
   const digits = String(fullNumber ?? "").replace(/\D/g, "");
-  const canReveal = digits.length >= 8;
+  const hasFull = digits.length >= 8;
+  const shown = hasFull ? groupBy4(digits) : (number ?? "•••• •••• •••• ••••");
 
-  const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!revealed) return;
-    const t = setTimeout(() => setRevealed(false), 10_000);
-    return () => clearTimeout(t);
-  }, [revealed]);
-
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
   }, [copied]);
 
-  const shown = canReveal
-    ? revealed
-      ? groupBy4(digits)
-      : maskedFromDigits(digits)
-    : maskCardNumber(number);
-
-  const toggle = useCallback(() => {
-    Haptics.selectionAsync();
-    setRevealed((v) => !v);
-  }, []);
-
   const copy = useCallback(async () => {
-    await Clipboard.setStringAsync(digits);
+    const value = hasFull ? digits : String(number ?? "");
+    await Clipboard.setStringAsync(value);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setCopied(true);
-  }, [digits]);
-
-  const discount = Number((tier as any)?.discountPercent ?? 0);
+  }, [digits, number, hasFull]);
 
   return (
     <View
       style={{
-        width,
-        height,
         borderRadius: 20,
         overflow: "hidden",
         shadowColor: primary,
@@ -126,59 +97,6 @@ function LoyaltyCardFace({
       <View
         style={{ flex: 1, padding: f(20), justifyContent: "space-between" }}
       >
-        {/* Tier + discount */}
-        <View style={styles.between}>
-          <View style={{ flexShrink: 1 }}>
-            <AppText
-              numberOfLines={1}
-              style={{ color: ink, fontWeight: "800", fontSize: f(16) }}
-            >
-              {tier?.displayName || "Loyalty Card"}
-            </AppText>
-            {status ? (
-              <AppText
-                style={{
-                  color: ink,
-                  opacity: 0.8,
-                  fontSize: f(10),
-                  letterSpacing: 1.5,
-                  marginTop: 2,
-                  fontWeight: "600",
-                  textTransform: "uppercase",
-                }}
-              >
-                {status}
-              </AppText>
-            ) : null}
-          </View>
-          {discount > 0 ? (
-            <View style={{ alignItems: "flex-end" }}>
-              <Text
-                style={{
-                  color: ink,
-                  fontSize: f(24),
-                  fontWeight: "900",
-                  letterSpacing: -0.5,
-                }}
-              >
-                {discount}%
-              </Text>
-              <AppText
-                style={{
-                  color: ink,
-                  opacity: 0.85,
-                  fontSize: f(9),
-                  letterSpacing: 1.6,
-                  fontWeight: "700",
-                  marginTop: -2,
-                }}
-              >
-                OFF
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-
         {/* Chip + contactless */}
         <View style={styles.between}>
           <LinearGradient
@@ -216,7 +134,7 @@ function LoyaltyCardFace({
           />
         </View>
 
-        {/* Number + reveal + copy */}
+        {/* Full number + copy button */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <AppText
             numberOfLines={1}
@@ -231,38 +149,22 @@ function LoyaltyCardFace({
           >
             {shown}
           </AppText>
-          {canReveal ? (
-            <>
-              <Pressable
-                onPress={toggle}
-                hitSlop={8}
-                style={styles.iconBtn}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  revealed ? "Hide card number" : "Show card number"
-                }
-              >
-                <Ionicons
-                  name={revealed ? "eye-off-outline" : "eye-outline"}
-                  size={16}
-                  color={ink}
-                />
-              </Pressable>
-              <Pressable
-                onPress={copy}
-                hitSlop={8}
-                style={styles.iconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Copy card number"
-              >
-                <Ionicons
-                  name={copied ? "checkmark" : "copy-outline"}
-                  size={16}
-                  color={ink}
-                />
-              </Pressable>
-            </>
-          ) : null}
+          <Pressable
+            onPress={copy}
+            hitSlop={8}
+            style={styles.copyBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Copy card number"
+          >
+            <Ionicons
+              name={copied ? "checkmark" : "copy-outline"}
+              size={f(14)}
+              color={ink}
+            />
+            <AppText style={{ color: ink, fontSize: f(11), fontWeight: "700" }}>
+              {copied ? "Copied" : "Copy"}
+            </AppText>
+          </Pressable>
         </View>
 
         {/* Holder + expiry */}
@@ -331,12 +233,15 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     justifyContent: "space-between",
   },
-  iconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "rgba(255,255,255,0.18)",
+  copyBtn: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.25)",
   },
 });

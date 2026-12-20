@@ -1,4 +1,3 @@
-// Inside RegistrationFlow, step 2
 import LoyaltyCardFace from "@/components/loyaltycard/LoyaltyCardFace";
 import NoCardHero from "@/components/loyaltycard/NoCardHero";
 import PointsSheet from "@/components/loyaltycard/PointSheet";
@@ -11,14 +10,10 @@ import {
   fmtDate,
   PALETTE,
 } from "@/components/loyaltycard/theme";
-import {
-  ActionRow,
-  GradientCta,
-  SectionLabel,
-  Table,
-  type TableRow,
-} from "@/components/loyaltycard/ui";
+import { type TableRow } from "@/components/loyaltycard/ui";
 import AppText from "@/constants/apptext";
+import { COLORS } from "@/constants/colors";
+import { useActiveTiers } from "@/hooks/useActiveTiers";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   fetchMyAccount,
@@ -32,8 +27,10 @@ import {
   type LoyaltyTier,
 } from "@/store/slices/loyaltySlice";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -48,6 +45,14 @@ type FlowState = {
   tier?: LoyaltyTier;
 };
 
+const iconForTier = (tier: LoyaltyTier): keyof typeof Ionicons.glyphMap => {
+  const discount = Number(tier.discountPercent ?? 0);
+  if (discount >= 20) return "diamond-outline";
+  if (discount >= 10) return "rocket-outline";
+  if (discount > 0) return "pricetag-outline";
+  return "star-outline";
+};
+
 export default function LoyaltyCardScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
@@ -57,6 +62,8 @@ export default function LoyaltyCardScreen() {
   const isExpired = useAppSelector(selectIsCardExpired);
   const account = useAppSelector(selectLoyaltyAccount);
   const points = useAppSelector(selectPointsBalance);
+
+  const { tiers, loading: tiersLoading } = useActiveTiers(true);
 
   const [sheet, setSheet] = useState<"points" | "tier" | null>(null);
   const [flow, setFlow] = useState<FlowState>({ visible: false, kind: "new" });
@@ -88,7 +95,7 @@ export default function LoyaltyCardScreen() {
   );
 
   const tier: any = card?.tier;
-  const primary = tier?.design?.primaryColor || PALETTE.primary;
+  const primary = tier?.design?.primaryColor || COLORS.primary;
   const secondary = tier?.design?.secondaryColor || "#1e1b4b";
   const currentTierId: string | null =
     tier?.tierId ?? tier?._id ?? tier?.id ?? null;
@@ -129,22 +136,88 @@ export default function LoyaltyCardScreen() {
       ]
     : [];
 
+  const holderName = card?.cardholderName || "there";
+
+  const onTierPress = useCallback(
+    (t: LoyaltyTier) => {
+      if (!card) {
+        startFlow("new", t);
+        return;
+      }
+      setSheet("tier");
+    },
+    [card, startFlow],
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: PALETTE.bg }}>
       <ScrollView
         contentContainerStyle={{
-          paddingTop: insets.top + 16,
           paddingBottom: insets.bottom + 40,
-          gap: 20,
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={COLORS.primary}
+            colors={[COLORS.primary]}
+          />
         }
       >
-        <View className="px-6">
-          <AppText size="header2">My Card</AppText>
-          <AppText>Get loyalty card to discounts, points and benefits</AppText>
+        {/* Header */}
+        <LinearGradient
+          colors={[COLORS.primary, COLORS.faded]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.header, { paddingTop: insets.top + 16 }]}
+        >
+          <AppText size="header" style={{ color: "white" }}>
+            Hello {holderName}
+          </AppText>
+          <AppText size="label" style={{ color: "white" }}>
+            Let&apos;s hunt for rewards today!
+          </AppText>
+        </LinearGradient>
+
+        {/* Floating points card */}
+        <View style={styles.floatingWrap}>
+          <Pressable
+            onPress={() => setSheet("points")}
+            style={({ pressed }) => [
+              styles.pointsCard,
+              { opacity: pressed ? 0.9 : 1 },
+            ]}
+          >
+            <View className="flex flex-row justify-between">
+              <View
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View
+                  className="flex flex-row gap-2"
+                  style={styles.pointsLabel}
+                >
+                  <Ionicons name="diamond" size={20} color={COLORS.primary} />
+                  <AppText size="body2" style={styles.displayTierName}>
+                    {card?.tier?.displayName ?? "Points"}
+                  </AppText>
+                </View>
+                <AppText size="header">
+                  {points.toLocaleString()}
+                  <AppText size="caption2" style={styles.pointsTag}>
+                    {" "}
+                    pts
+                  </AppText>
+                </AppText>
+              </View>
+            </View>
+          </Pressable>
+
+          {/* Tier row: icon + tier name */}
         </View>
 
         {/* Loading skeleton */}
@@ -170,10 +243,16 @@ export default function LoyaltyCardScreen() {
           <NoCardHero onGetCard={() => startFlow("new")} />
         )}
 
-        {/* Has card */}
+        {/* Card exists */}
         {card && (
           <>
-            <View style={{ paddingHorizontal: CARD_PADDING }}>
+            {/* {card && (
+              <View>
+                <SectionLabel>Card details</SectionLabel>
+                <Table rows={detailRows} />
+              </View>
+            )} */}
+            <View className="px-3 mt-5">
               <LoyaltyCardFace
                 tier={card.tier}
                 holder={card.cardholderName}
@@ -195,45 +274,35 @@ export default function LoyaltyCardScreen() {
                 </View>
               </View>
             )}
-
-            <View style={{ paddingHorizontal: CARD_PADDING, gap: 10 }}>
-              <ActionRow
-                icon="star"
-                tint="#f59e0b"
-                title="Loyalty points"
-                subtitle="Balance, earnings and how to redeem"
-                trailing={
-                  account === null
-                    ? undefined
-                    : `${points.toLocaleString()} pts`
-                }
-                onPress={() => setSheet("points")}
-              />
-              {isExpired ? (
-                <GradientCta
-                  colors={["#dc2626", "#7f1d1d"]}
-                  icon="refresh"
-                  title="Renew your card"
-                  subtitle="Keep your tier and discount"
-                  onPress={() => setSheet("tier")}
-                />
-              ) : (
-                <GradientCta
-                  colors={[primary, secondary]}
-                  icon="rocket"
-                  title="Upgrade your tier"
-                  subtitle="Unlock bigger discounts and perks"
-                  onPress={() => setSheet("tier")}
-                />
-              )}
-            </View>
-
-            <View style={{ paddingHorizontal: CARD_PADDING }}>
-              <SectionLabel>Card details</SectionLabel>
-              <Table rows={detailRows} />
-            </View>
           </>
         )}
+
+        {/* Get more points */}
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <AppText style={styles.sectionTitle}>Get more points</AppText>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
+          </View>
+
+          <View style={styles.actionRow}>
+            <PointActionCard
+              icon="bag-handle-outline"
+              title="Order now and earn points"
+              text="Points are added on every paid order."
+              cta="Go"
+              onPress={() => (card ? setSheet("points") : startFlow("new"))}
+            />
+            <PointActionCard
+              icon="person-outline"
+              title="Upgrade your tier"
+              text="Unlock bigger discounts and perks."
+              cta="Go"
+              onPress={() => setSheet("tier")}
+            />
+          </View>
+        </View>
+
+        {/* Card details */}
       </ScrollView>
 
       <PointsSheet
@@ -267,14 +336,181 @@ export default function LoyaltyCardScreen() {
   );
 }
 
+function PointActionCard({
+  icon,
+  title,
+  text,
+  cta,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  text: string;
+  cta: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionCard,
+        { opacity: pressed ? 0.88 : 1 },
+      ]}
+    >
+      <View style={styles.actionIcon}>
+        <Ionicons name={icon} size={20} color={COLORS.primary} />
+      </View>
+      <AppText style={styles.actionTitle}>{title}</AppText>
+      <AppText style={styles.actionText}>{text}</AppText>
+      <View style={styles.actionBtn}>
+        <AppText style={styles.actionBtnText}>{cta}</AppText>
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  h1: {
+  header: {
+    paddingHorizontal: 20,
+    paddingBottom: 86,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+  },
+  floatingWrap: {
+    marginTop: -58,
+    backgroundColor: "#fff",
+    elevation: 10,
+    borderRadius: 10,
+    marginHorizontal: 10,
+    zIndex: 1,
+    padding: 25,
+  },
+  pointsCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 22,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 8,
+  },
+  pointsIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: COLORS.faded,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pointsLabel: {
+    backgroundColor: COLORS.faded,
+    padding: 8,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  displayTierName: {
+    color: COLORS.primary,
+  },
+  pointsValue: {
     fontSize: 28,
     fontWeight: "900",
     color: PALETTE.text,
-    letterSpacing: -0.6,
+    letterSpacing: -0.8,
+    marginTop: 1,
   },
-  sub: { fontSize: 13, color: PALETTE.subtext, marginTop: 4 },
+  pointsTag: {
+    color: COLORS.primary,
+  },
+
+  tierRow: {
+    gap: 18,
+    paddingVertical: 4,
+  },
+  tierItem: {
+    width: 76,
+    alignItems: "center",
+    gap: 8,
+  },
+  tierIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: COLORS.faded,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tierName: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: PALETTE.text,
+    textAlign: "center",
+  },
+
+  section: {
+    paddingHorizontal: 20,
+    marginTop: 22,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: "900",
+    color: PALETTE.text,
+    letterSpacing: -0.2,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  actionCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 14,
+    gap: 8,
+  },
+  actionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.faded,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: PALETTE.text,
+    lineHeight: 17,
+  },
+  actionText: {
+    fontSize: 11,
+    color: PALETTE.subtext,
+    lineHeight: 15,
+  },
+  actionBtn: {
+    marginTop: 2,
+    backgroundColor: COLORS.faded,
+    borderRadius: 10,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  actionBtnText: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: COLORS.primary,
+  },
+
   skeleton: { backgroundColor: "#e2e8f0" },
   banner: {
     marginHorizontal: CARD_PADDING,
@@ -286,6 +522,7 @@ const styles = StyleSheet.create({
     gap: 10,
     borderWidth: 1,
     borderColor: "#fecaca",
+    marginTop: 12,
   },
   bannerTitle: { fontSize: 13, fontWeight: "700", color: PALETTE.danger },
   bannerText: { fontSize: 12, color: "#7f1d1d", marginTop: 2 },
